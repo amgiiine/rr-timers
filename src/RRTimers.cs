@@ -851,6 +851,83 @@ minutes=60
             m.Items.Add("Exit", null, delegate { Close(); });
         }
 
+        // Re-sync a running countdown with the game: type what is really left ("10:01",
+        // "90" minutes, or "1:23:45") and the row's end moves there.
+        void ShowSetRemaining(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            SetForegroundWindow(Handle);
+            using (Form d = new Form())
+            {
+                d.FormBorderStyle = FormBorderStyle.FixedToolWindow;
+                d.StartPosition = FormStartPosition.Manual;
+                d.Size = new Size(Px(250), Px(120));
+                d.Location = new Point(Location.X + Width / 2 - Px(125), Location.Y + Height + Px(6));
+                d.BackColor = Color.FromArgb(24, 26, 32);
+                d.ForeColor = Color.FromArgb(242, 244, 247);
+                d.Text = "Set remaining";
+                d.ShowInTaskbar = false;
+                d.TopMost = true;
+
+                Label l = new Label { Text = "Time left on " + r.Name + " (mm:ss, or minutes):", AutoSize = true, Location = new Point(Px(10), Px(10)) };
+                TextBox tb = new TextBox { Location = new Point(Px(10), Px(36)), Width = Px(130), Text = Fmt((r.EndsUtc - Clock()).TotalSeconds) };
+                Button ok = new Button { Text = "Set", Location = new Point(Px(155), Px(34)), DialogResult = DialogResult.OK };
+                Button cancel = new Button { Text = "Cancel", Location = new Point(Px(10), Px(70)), DialogResult = DialogResult.Cancel };
+                d.Controls.Add(l);
+                d.Controls.Add(tb);
+                d.Controls.Add(ok);
+                d.Controls.Add(cancel);
+                d.AcceptButton = ok;
+                d.CancelButton = cancel;
+                d.Activate();
+
+                if (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    double? secs = ParseRemaining(tb.Text);
+                    if (secs != null)
+                    {
+                        r.EndsUtc = Clock().AddSeconds(Math.Max(1.0, Math.Round(secs.Value)));
+                        SaveState();
+                        Flash(r.Name + " set to " + Fmt(secs.Value) + " left");
+                    }
+                    else Flash("could not read \"" + tb.Text + "\" - use mm:ss or minutes");
+                    lastPaintKey = "";
+                    Invalidate();
+                }
+            }
+        }
+
+        // "10:01" = 601 s, "90" = 90 minutes, "1:23:45" = 5025 s. Minutes and seconds
+        // must stay under 60 when a colon is present; anything unreadable is null.
+        public static double? ParseRemaining(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return null;
+            string[] parts = s.Split(':');
+            try
+            {
+                if (parts.Length == 1)
+                {
+                    double mins = double.Parse(parts[0], CultureInfo.InvariantCulture);
+                    return mins > 0 ? mins * 60.0 : (double?)null;
+                }
+                if (parts.Length == 2 || parts.Length == 3)
+                {
+                    double mult = 1.0, total = 0.0;
+                    for (int i = parts.Length - 1; i >= 0; i--)
+                    {
+                        double v = double.Parse(parts[i], CultureInfo.InvariantCulture);
+                        if (i < parts.Length - 1 && v >= 60.0) return null;
+                        total += v * mult;
+                        mult *= 60.0;
+                    }
+                    return total > 0 ? total : (double?)null;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         void BuildMenu(ContextMenuStrip m)
         {
             m.Items.Clear();
@@ -865,6 +942,8 @@ minutes=60
             menuRows.Items.Add(lead + r.Name + " (" + r.DurationLabel + ")", null, delegate { StartRow(idx); });
             if (r.Running || r.Ready)
                 menuRows.Items.Add("Stop " + r.Name, null, delegate { StopRow(idx); });
+            if (r.Running)
+                menuRows.Items.Add("Set remaining\u2026 (" + Fmt((r.EndsUtc - Clock()).TotalSeconds) + " left)", null, delegate { ShowSetRemaining(idx); });
             if (Row.UpgradeFactor(r.Type) < 1.0)
             {
                 ToolStripMenuItem up = new ToolStripMenuItem("Upgraded (" + ((int)Math.Round(r.Minutes * Row.UpgradeFactor(r.Type))) + " min)");
@@ -1164,6 +1243,13 @@ minutes=60
 
             // --- the state file is named after the ini, so a self-test beside the real one cannot clobber it ---
             passed += Check(fails, "state file is named after the ini", StateFileFor(System.IO.Path.Combine(outDir, "RRTimers.ini")).EndsWith("RRTimers.state") && StateFileFor(System.IO.Path.Combine(outDir, "selftest.ini")).EndsWith("selftest.state"));
+
+            // --- set remaining: what the player types re-syncs a running countdown ---
+            passed += Check(fails, "remaining 10:01 parses to 601 s", ParseRemaining("10:01") == 601.0);
+            passed += Check(fails, "remaining 90 parses to 90 minutes", ParseRemaining("90") == 5400.0);
+            passed += Check(fails, "remaining 1:00:30 parses to 3630 s", ParseRemaining("1:00:30") == 3630.0);
+            passed += Check(fails, "remaining 75 in the minutes slot is rejected", ParseRemaining("75:00") == null);
+            passed += Check(fails, "remaining junk and empty are rejected", ParseRemaining("abc") == null && ParseRemaining("") == null);
             Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
             passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
 

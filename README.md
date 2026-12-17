@@ -19,6 +19,11 @@ tier 3 has 8 — and each slot gets its own 30-minute countdown.
 right-click the row → **Minutes** to set its length (the INI takes odd values like 17.5
 too). Every row's right-click menu has the same Minutes picker.
 
+**Re-syncing with the game:** the game keeps its station timers even when this app is
+closed. If a row's countdown drifts from reality, right-click the running row →
+**Set remaining…** and type what the game really has left — `10:01`, plain minutes
+(`90`), or `1:23:45`.
+
 Add as many rows as you run benches/houses — each keeps its own countdown.
 
 ## Build it (Windows 10 / 11)
