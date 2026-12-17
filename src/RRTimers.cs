@@ -31,8 +31,8 @@ namespace RRTimers
     // One station timer. The upgrade cut only applies to workbench rows.
     class Row
     {
-        public string Type = "workbench";   // workbench | contrabench | freezer | meth
-        public string Name = "Workbench";
+        public string Type = "workbench";   // workbench | contrabench | freezer | meth | custom
+        public string Name = "";            // filled from the type when an INI block omits name=
         public double Minutes = 30;
         public bool Upgraded;
         public bool Running;
@@ -45,6 +45,7 @@ namespace RRTimers
         public static Color ColorOf(string type)
         {
             if (type == "contrabench") return Color.FromArgb(251, 146, 60);   // #FB923C
+            if (type == "custom") return Color.FromArgb(148, 163, 184);       // #94A3B8
             if (type == "freezer") return Color.FromArgb(96, 165, 250);       // #60A5FA
             if (type == "meth") return Color.FromArgb(248, 113, 113);         // #F87171
             return Color.FromArgb(74, 222, 128);                              // #4ADE80
@@ -53,6 +54,7 @@ namespace RRTimers
         public static string DefaultName(string type)
         {
             if (type == "contrabench") return "Contrabench";
+            if (type == "custom") return "Custom";
             if (type == "freezer") return "Freezer";
             if (type == "meth") return "Meth cook";
             return "Workbench";
@@ -130,7 +132,7 @@ opacity=92               ; 30 to 100
 always_on_top=on
 upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 30)
 
-; One [timer] block per row. type= workbench, contrabench, freezer or meth.
+; One [timer] block per row. type= workbench, contrabench, freezer, meth or custom.
 ; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
 ; freezer: one row per slot, 30 minutes each (a tier-1 freezer has 4 slots).
 
@@ -227,7 +229,7 @@ minutes=60
                         if (key == "type")
                         {
                             string tv = val.ToLowerInvariant();
-                            cur.Type = tv == "contrabench" || tv == "freezer" || tv == "meth" ? tv : "workbench";
+                            cur.Type = tv == "contrabench" || tv == "custom" || tv == "freezer" || tv == "meth" ? tv : "workbench";
                         }
                         else if (key == "name" && val.Length > 0) cur.Name = val;
                         else if (key == "minutes")
@@ -268,13 +270,14 @@ minutes=60
             if (type == "contrabench") return 1;
             if (type == "freezer") return 2;
             if (type == "meth") return 3;
+            if (type == "custom") return 4;
             return 0;
         }
 
         public static List<Row> DefaultRows()
         {
             List<Row> rows = new List<Row>();
-            rows.Add(new Row());
+            Row w = new Row(); w.Name = "Workbench"; rows.Add(w);
             Row f = new Row(); f.Type = "freezer"; f.Name = "Freezer"; f.Minutes = Row.DefaultMinutes("freezer"); rows.Add(f);
             Row m = new Row(); m.Type = "meth"; m.Name = "Meth cook"; m.Minutes = Row.DefaultMinutes("meth"); rows.Add(m);
             return rows;
@@ -640,9 +643,18 @@ minutes=60
 
         // ---------- state ----------
 
+        // The state file is named after the ini, so a self-test config sitting beside the real
+        // one can never clobber the player's saved timers (this bit once: --selftest . in the
+        // dist folder wiped the real state file).
+        static string StateFileFor(string iniPath)
+        {
+            string name = System.IO.Path.GetFileNameWithoutExtension(iniPath);
+            return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(iniPath), name + ".state");
+        }
+
         string StatePath()
         {
-            return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(cfg.Path), "RRTimers.state");
+            return StateFileFor(cfg.Path);
         }
 
         void SaveState()
@@ -793,6 +805,7 @@ minutes=60
             m.Items.Add("Add Contrabench", null, delegate { AddRow("contrabench"); });
             m.Items.Add("Add Freezer", null, delegate { AddRow("freezer"); });
             m.Items.Add("Add Meth cook", null, delegate { AddRow("meth"); });
+            m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
             m.Items.Add(new ToolStripSeparator());
 
@@ -859,6 +872,25 @@ minutes=60
                 up.Click += delegate { ToggleUpgraded(idx); };
                 menuRows.Items.Add(up);
             }
+            // any row's minutes can be changed here; the INI takes odd values like 27.5
+            ToolStripMenuItem mins = new ToolStripMenuItem("Minutes: " + ((int)Math.Round(r.Minutes)));
+            int[] minChoices = new int[] { 1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120 };
+            foreach (int n in minChoices)
+            {
+                ToolStripMenuItem it = new ToolStripMenuItem(n + " min");
+                it.Checked = (int)Math.Round(r.Minutes) == n;
+                int val = n;
+                it.Click += delegate
+                {
+                    r.Minutes = val;
+                    SaveRowsIni();
+                    Flash(r.Name + " set to " + val + " min" + (r.Running ? " (next start)" : ""));
+                    lastPaintKey = "";
+                    Invalidate();
+                };
+                mins.DropDown.Items.Add(it);
+            }
+            menuRows.Items.Add(mins);
             menuRows.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem rem = new ToolStripMenuItem("Remove " + r.Name);
             rem.Enabled = cfg.Rows.Count > 1;
@@ -1121,6 +1153,17 @@ minutes=60
             passed += Check(fails, "workbench upgraded 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
             Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 45; fz.Upgraded = true;
             passed += Check(fails, "freezer ignores the upgrade flag", fz.EffectiveMinutes == 45);
+
+            // --- custom rows: any duration, grouped last, no upgrade ---
+            Config cu = Config.Parse("[timer]\ntype=custom\nminutes=17\n");
+            passed += Check(fails, "custom row parses with its minutes", cu.Rows[0].Type == "custom" && cu.Rows[0].Minutes == 17 && cu.Rows[0].Name == "Custom");
+            cu.Rows[0].Upgraded = true;
+            passed += Check(fails, "custom ignores the upgrade flag", cu.Rows[0].EffectiveMinutes == 17);
+            Config cgr = Config.Parse("[timer]\ntype=meth\n[timer]\ntype=custom\n[timer]\ntype=workbench\n");
+            passed += Check(fails, "custom rows group last", cgr.Rows[0].Type == "workbench" && cgr.Rows[1].Type == "meth" && cgr.Rows[2].Type == "custom");
+
+            // --- the state file is named after the ini, so a self-test beside the real one cannot clobber it ---
+            passed += Check(fails, "state file is named after the ini", StateFileFor(System.IO.Path.Combine(outDir, "RRTimers.ini")).EndsWith("RRTimers.state") && StateFileFor(System.IO.Path.Combine(outDir, "selftest.ini")).EndsWith("selftest.state"));
             Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
             passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
 

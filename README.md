@@ -10,9 +10,14 @@ game — just the box.
 | Contrabench | 30 min | **26 min** (toggle) |
 | Freezer | 30 min per load | — |
 | Meth cook | 60 min | — |
+| Custom | your choice | — |
 
 Add one Freezer row per slot you run — a tier-1 freezer has 4 slots, tier 2 has 6,
 tier 3 has 8 — and each slot gets its own 30-minute countdown.
+
+**Custom timers:** right-click anywhere → **Add Custom timer** for anything else, then
+right-click the row → **Minutes** to set its length (the INI takes odd values like 17.5
+too). Every row's right-click menu has the same Minutes picker.
 
 Add as many rows as you run benches/houses — each keeps its own countdown.
 
