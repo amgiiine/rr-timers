@@ -7,6 +7,7 @@ game — just the box.
 | Row | Base | Upgraded |
 |---|---|---|
 | Workbench | 30 min | **24 min** (toggle) |
+| Contrabench | 30 min | **26 min** (toggle) |
 | Freezer | 45 min | — |
 | Meth cook | 60 min | — |
 

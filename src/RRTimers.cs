@@ -44,13 +44,15 @@ namespace RRTimers
 
         public static Color ColorOf(string type)
         {
-            if (type == "freezer") return Color.FromArgb(96, 165, 250);   // #60A5FA
-            if (type == "meth") return Color.FromArgb(248, 113, 113);     // #F87171
-            return Color.FromArgb(74, 222, 128);                          // #4ADE80
+            if (type == "contrabench") return Color.FromArgb(251, 146, 60);   // #FB923C
+            if (type == "freezer") return Color.FromArgb(96, 165, 250);       // #60A5FA
+            if (type == "meth") return Color.FromArgb(248, 113, 113);         // #F87171
+            return Color.FromArgb(74, 222, 128);                              // #4ADE80
         }
 
         public static string DefaultName(string type)
         {
+            if (type == "contrabench") return "Contrabench";
             if (type == "freezer") return "Freezer";
             if (type == "meth") return "Meth cook";
             return "Workbench";
@@ -63,13 +65,23 @@ namespace RRTimers
             return 30;
         }
 
+        // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26.
+        // Types without an upgrade come back as 1.0, so Upgraded has no effect on them.
+        public static double UpgradeFactor(string type)
+        {
+            if (type == "workbench") return UpgradeCut;
+            if (type == "contrabench") return 26.0 / 30.0;
+            return 1.0;
+        }
+
         // The upgrade applies at the next start, so a running timer is never cut short mid-cycle.
         public double EffectiveMinutes
         {
             get
             {
-                if (Upgraded && Type == "workbench")
-                    return Math.Max(1, Math.Round(Minutes * UpgradeCut));
+                double f = UpgradeFactor(Type);
+                if (Upgraded && f < 1.0)
+                    return Math.Max(1, Math.Round(Minutes * f));
                 return Minutes;
             }
         }
@@ -119,8 +131,8 @@ opacity=92               ; 30 to 100
 always_on_top=on
 upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 30)
 
-; One [timer] block per row. type= workbench, freezer or meth.
-; workbench rows can be upgraded=on: 30 minutes becomes 24.
+; One [timer] block per row. type= workbench, contrabench, freezer or meth.
+; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
 
 [timer]
 type=workbench
@@ -215,7 +227,7 @@ minutes=60
                         if (key == "type")
                         {
                             string tv = val.ToLowerInvariant();
-                            cur.Type = tv == "freezer" || tv == "meth" ? tv : "workbench";
+                            cur.Type = tv == "contrabench" || tv == "freezer" || tv == "meth" ? tv : "workbench";
                         }
                         else if (key == "name" && val.Length > 0) cur.Name = val;
                         else if (key == "minutes")
@@ -253,8 +265,9 @@ minutes=60
 
         static int TypeOrder(string type)
         {
-            if (type == "freezer") return 1;
-            if (type == "meth") return 2;
+            if (type == "contrabench") return 1;
+            if (type == "freezer") return 2;
+            if (type == "meth") return 3;
             return 0;
         }
 
@@ -290,7 +303,7 @@ minutes=60
                 sb.AppendLine("type=" + r.Type);
                 sb.AppendLine("name=" + r.Name);
                 sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
-                if (r.Type == "workbench") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
+                if (r.Type == "workbench" || r.Type == "contrabench") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
                 sb.AppendLine();
             }
             return sb.ToString();
@@ -751,7 +764,7 @@ minutes=60
         void ToggleUpgraded(int idx)
         {
             Row r = cfg.Rows[idx];
-            if (r.Type != "workbench") return;
+            if (Row.UpgradeFactor(r.Type) >= 1.0) return;   // this type has no upgrade
             r.Upgraded = !r.Upgraded;
             SaveRowsIni();
             Flash(r.Name + " set to " + r.DurationLabel);
@@ -777,6 +790,7 @@ minutes=60
         void AddMenuItems(ContextMenuStrip m)
         {
             m.Items.Add("Add Workbench", null, delegate { AddRow("workbench"); });
+            m.Items.Add("Add Contrabench", null, delegate { AddRow("contrabench"); });
             m.Items.Add("Add Freezer", null, delegate { AddRow("freezer"); });
             m.Items.Add("Add Meth cook", null, delegate { AddRow("meth"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
@@ -838,9 +852,9 @@ minutes=60
             menuRows.Items.Add(lead + r.Name + " (" + r.DurationLabel + ")", null, delegate { StartRow(idx); });
             if (r.Running || r.Ready)
                 menuRows.Items.Add("Stop " + r.Name, null, delegate { StopRow(idx); });
-            if (r.Type == "workbench")
+            if (Row.UpgradeFactor(r.Type) < 1.0)
             {
-                ToolStripMenuItem up = new ToolStripMenuItem("Upgraded (24 min)");
+                ToolStripMenuItem up = new ToolStripMenuItem("Upgraded (" + ((int)Math.Round(r.Minutes * Row.UpgradeFactor(r.Type))) + " min)");
                 up.Checked = r.Upgraded;
                 up.Click += delegate { ToggleUpgraded(idx); };
                 menuRows.Items.Add(up);
@@ -1110,6 +1124,17 @@ minutes=60
             Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
             passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
 
+            // --- contrabench: 30 base, 26 upgraded ---
+            Row cb = new Row(); cb.Type = "contrabench";
+            passed += Check(fails, "contrabench base 30", cb.EffectiveMinutes == 30);
+            cb.Upgraded = true;
+            passed += Check(fails, "contrabench upgraded 26", cb.EffectiveMinutes == 26 && cb.TotalSeconds == 1560);
+            Row cb45 = new Row(); cb45.Type = "contrabench"; cb45.Minutes = 45; cb45.Upgraded = true;
+            passed += Check(fails, "contrabench upgrade scales with minutes (45 -> 39)", cb45.EffectiveMinutes == 39);
+            passed += Check(fails, "contrabench upgraded flag survives the ini round-trip", Config.Parse("[timer]\ntype=contrabench\nupgraded=on\n").Rows[0].Upgraded);
+            Row fzv = new Row(); fzv.Type = "freezer"; fzv.Minutes = 30; fzv.Upgraded = true;
+            passed += Check(fails, "freezer still ignores the upgrade flag", fzv.EffectiveMinutes == 30);
+
             // --- engine: end detection + remind schedule, with a hand-turned clock ---
             DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
             Config ec = Config.Parse("");
@@ -1188,9 +1213,9 @@ minutes=60
                 string k1 = ef.PaintKey(t0), k2 = ef.PaintKey(t0.AddSeconds(30));
                 passed += Check(fails, "paint key changes as time moves", k1 != k2);
 
-                // --- rows stay grouped: workbenches, freezers, meths ---
-                Config gr = Config.Parse("[timer]\ntype=freezer\nname=FZ1\n[timer]\ntype=workbench\nname=WB1\n[timer]\ntype=meth\n[timer]\ntype=workbench\nname=WB2\n");
-                passed += Check(fails, "parse groups rows by type", gr.Rows.Count == 4 && gr.Rows[0].Name == "WB1" && gr.Rows[1].Name == "WB2" && gr.Rows[2].Type == "freezer" && gr.Rows[3].Type == "meth");
+                // --- rows stay grouped: workbenches, contrabenches, freezers, meths ---
+                Config gr = Config.Parse("[timer]\ntype=freezer\nname=FZ1\n[timer]\ntype=workbench\nname=WB1\n[timer]\ntype=contrabench\nname=CB1\n[timer]\ntype=meth\n[timer]\ntype=workbench\nname=WB2\n");
+                passed += Check(fails, "parse groups rows by type", gr.Rows.Count == 5 && gr.Rows[0].Name == "WB1" && gr.Rows[1].Name == "WB2" && gr.Rows[2].Name == "CB1" && gr.Rows[3].Type == "freezer" && gr.Rows[4].Type == "meth");
                 ef.AddRow("workbench");
                 passed += Check(fails, "added row joins the workbench group", ef.cfg.Rows.Count == 4 && ef.cfg.Rows[1].Name == "Workbench 2" && ef.cfg.Rows[2].Type == "freezer");
                 ef.AddRow("meth");
