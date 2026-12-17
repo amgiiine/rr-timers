@@ -1,0 +1,91 @@
+# RR Timers — the player's guide
+
+A little always-on-top box of station timers for ROB RUN. It lives on your second
+monitor, you click it, it tells you when things are done. That's the whole job.
+
+- No install, no admin rights. Unzip the folder anywhere and double-click
+  **RRTimers.exe** (or a shortcut to it).
+- No network, no microphone, no hotkeys, and it never touches the game — not its
+  process, files, memory or traffic. Uninstall = delete the folder.
+- Closing it (or rebooting) does not lose your timers — running rows come back
+  exactly where they were when you open it again.
+
+## The rows
+
+Add rows from the right-click menu — as many as you run stations. Rows stay
+grouped by type. Every number below is either read from the game's own data or
+measured in game (details in the README's provenance notes).
+
+| Row | Base | Upgraded | Notes |
+|---|---|---|---|
+| Workbench | 30 min | **24 min** | the upgrade toggle is per row |
+| Contrabench | 30 min | **26 min** | |
+| Freezer | 60 min | **45 min** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
+| Meth cook | 60 min | — | shows each tray: `(1x tray ready)` at 45 min left, 2x at 30, 3x at 15 |
+| Grow table | 60 min | — | boosters change it — set Minutes to what your table does |
+| Crate open | 15 min | — | Collection Crate at the cargo workbench |
+| Safe open | 60 min | — | safes take an hour where most cargo takes 30 |
+| Looty Bay | 35 min | — | the city clock is 40 min and only warns in the last 5 — this chimes when it's time to leave |
+| Tax batch | 60 min | — | community number; recalibrate to your own van |
+| Wipe raid | 7 days | — | start it when the server opens; chimes at the raid |
+| Custom | your choice | — | Minutes → Other… takes any value (52.8, 10080, …) |
+
+## The click language
+
+One click always advances the row one step:
+
+1. **Idle → click → running.** The row counts down, shows "ready at 3:15 AM",
+   and a thin progress bar creeps along the bottom.
+2. **Timer fires** — chime + a voice ("Grow table is ready") + a tray balloon,
+   repeating every 2 minutes until you acknowledge. The row blinks bright READY.
+3. **READY → first click → silenced.** The sound stops, the blink settles, but
+   the row STAYS READY — the tray is still done and waiting for you. Go finish
+   your hand.
+4. **Silenced → click → stopped** (idle). **Idle → click → running.** So a full
+   collect-and-restart is: silence, collect, stop, start.
+
+A **running** row ignores a stray single click (the status line will tell you to
+double-click); **double-click restarts** it. That guard is so a mis-click in a
+fight never resets a cook.
+
+## Right-click menus
+
+- **On a row**: Start/Restart · Stop · Set remaining… · Upgraded (toggle, types
+  that have one) · Minutes (a list, plus **Other…** for any value) · Remove.
+- **Anywhere else**: Add Workbench / Contrabench / Freezer / Meth cook ·
+  **Add more ▸** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
+  raid) · Add Custom timer · Reset all timers · Always on top · Voice alerts ·
+  Remind every · Opacity · Edit settings · Reload settings · Hide · Exit.
+
+**Set remaining…** is the re-sync tool: the game keeps its own station timers
+even when this app is closed. If a row's countdown has drifted from what the
+game really shows, type the true time left — `10:01`, plain minutes (`90`), or
+`1:23:45` — and the row moves to it.
+
+## Making it yours
+
+- **Drag** the box anywhere — the game's screen or the second monitor. It never
+  steals focus from the game.
+- **Opacity / Always on top** are in the right-click menu.
+- **Remind every** changes the repeat: 2 min default, or once-only.
+- **Edit settings** opens `RRTimers.ini` in Notepad — the `[settings]` block is
+  yours to keep notes in; the `[timer]` blocks are rewritten by the app when you
+  add or remove rows (odd values like `17.5` are fine in `minutes=`).
+- Tray icon: left-click shows/hides the box; right-click has the same menu.
+- Exclusive fullscreen hides any overlay — use borderless or windowed.
+
+## Timer went off but the tray wasn't ready?
+
+The game is always the truth; this box is a mirror with a loud voice. Right-click
+the row → **Minutes → Other…** and set what your station actually takes
+(one careful timing run is worth more than any wiki). `Set remaining…` fixes a
+running row without restarting it.
+
+## Where things live
+
+Everything is in the folder next to the exe: `RRTimers.ini` (your rows and
+settings) and `RRTimers.state` (running countdowns, written as they change).
+Back up the folder, back up everything.
+
+Unofficial fan tool, not affiliated with ROB RUN's developer — only they can say
+whether overlays are allowed on their servers.

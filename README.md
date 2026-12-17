@@ -4,6 +4,9 @@ A tiny always-on-top Windows box of station timers for ROB RUN. Click a row, wai
 the chime. Built for a second monitor: no hotkeys, no microphone, no clicking into the
 game — just the box.
 
+**Just want to use it?** Read **[GUIDE.md](GUIDE.md)** — the player's guide. The rest
+of this file is the build/developer story.
+
 | Row | Base | Upgraded |
 |---|---|---|
 | Workbench | 30 min | **24 min** (toggle) |

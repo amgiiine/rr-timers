@@ -127,9 +127,9 @@ namespace RRTimers
 
         public int TotalSeconds { get { return Math.Max(1, (int)Math.Round(EffectiveMinutes * 60.0)); } }
 
-        // Meth cook: a tray pops each quarter of the run (his tier: one every 15 of
-        // 60 minutes). 0 until the first mark; 3 while the last quarter runs - the
-        // fourth tray IS the cook finishing, which is the READY chime.
+        // Meth cook: a tray pops each quarter of the run (a 60-min cook: one
+        // every 15 minutes). 0 until the first mark; 3 while the last quarter runs -
+        // the fourth tray IS the cook finishing, which is the READY chime.
         public static int MethTraysOut(double remainingSeconds, double totalSeconds)
         {
             if (totalSeconds <= 0) return 0;
