@@ -84,7 +84,11 @@ namespace RRTimers
         public static double DefaultMinutes(string type)
         {
             if (type == "crate") return 15;
-            if (type == "freezer") return 45;   // community wikis say 30 per load but flag it unmeasured; his own freezer ran past 30
+            // game's own startup balance data: a concentrate freezes in 10 charge
+            // points and the freezer ticks every 360,000 ms = 6 min -> 60 min.
+            // The "30 min" community number was never measured (grow table in the
+            // same capture calibrates: 100 x 36 s tick = the verified 60-min grow).
+            if (type == "freezer") return 60;
             if (type == "grow") return 60;
             if (type == "meth") return 60;
             if (type == "safe") return 60;
@@ -94,12 +98,15 @@ namespace RRTimers
             return 30;
         }
 
-        // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26.
+        // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26,
+        // freezer 60 -> 45 (evaporator +11.7% and refrigerant +13%, subtractive -
+        // the model that matched both measured grow-table timings exactly).
         // Types without an upgrade come back as 1.0, so Upgraded has no effect on them.
         public static double UpgradeFactor(string type)
         {
             if (type == "workbench") return UpgradeCut;
             if (type == "contrabench") return 26.0 / 30.0;
+            if (type == "freezer") return 45.0 / 60.0;
             return 1.0;
         }
 
@@ -134,7 +141,7 @@ namespace RRTimers
                 }
                 else if (EffectiveMinutes < 1) label = TotalSeconds + " seconds";
                 else label = EffectiveMinutes.ToString("0.##", CultureInfo.InvariantCulture) + " minutes";
-                if (Upgraded && (Type == "workbench" || Type == "contrabench")) label += " \u00b7 upgraded";
+                if (Upgraded && (Type == "workbench" || Type == "contrabench" || Type == "freezer")) label += " \u00b7 upgraded";
                 return label;
             }
         }
@@ -168,8 +175,10 @@ upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 
 ; One [timer] block per row. type= workbench, contrabench, freezer, meth, grow,
 ; crate, safe, city, tax, wipe or custom.
 ; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
-; freezer: one row per slot. The researched defaults: grow 60, crate 15, safe 60,
-; city 35 (leave-before-zero), tax 60, wipe 10080 (the 7-day raid).
+; freezer: one row per slot, 60 minutes (game data: 10 points x 6-min tick);
+; upgraded (evaporator + refrigerant) = 45.
+; The researched defaults: grow 60, crate 15, safe 60, city 35 (leave-before-zero),
+; tax 60, wipe 10080 (the 7-day raid).
 
 [timer]
 type=workbench
@@ -359,7 +368,7 @@ minutes=60
                 sb.AppendLine("type=" + r.Type);
                 sb.AppendLine("name=" + r.Name);
                 sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
-                if (r.Type == "workbench" || r.Type == "contrabench") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
+                if (r.Type == "workbench" || r.Type == "contrabench" || r.Type == "freezer") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
                 sb.AppendLine();
             }
             return sb.ToString();
@@ -1345,7 +1354,7 @@ minutes=60
             Config d = Config.Parse("");
             passed += Check(fails, "empty text gives 3 rows", d.Rows.Count == 3);
             passed += Check(fails, "row 1 workbench 30", d.Rows[0].Type == "workbench" && d.Rows[0].Minutes == 30 && d.Rows[0].Name == "Workbench");
-            passed += Check(fails, "row 2 freezer 45", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 45 && d.Rows[1].Name == "Freezer");
+            passed += Check(fails, "row 2 freezer 60", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 60 && d.Rows[1].Name == "Freezer");
             passed += Check(fails, "row 3 meth 60", d.Rows[2].Type == "meth" && d.Rows[2].Minutes == 60 && d.Rows[2].Name == "Meth cook");
             passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost && !d.UpgradedDefault);
 
@@ -1371,8 +1380,8 @@ minutes=60
             passed += Check(fails, "workbench base 30", w.EffectiveMinutes == 30 && w.TotalSeconds == 1800);
             w.Upgraded = true;
             passed += Check(fails, "workbench upgraded 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
-            Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 45; fz.Upgraded = true;
-            passed += Check(fails, "freezer ignores the upgrade flag", fz.EffectiveMinutes == 45);
+            Row fzOld = new Row(); fzOld.Type = "freezer"; fzOld.Minutes = 45; fzOld.Upgraded = true;
+            passed += Check(fails, "freezer at 45 upgraded runs 34", fzOld.EffectiveMinutes == 34);
 
             // --- custom rows: any duration, grouped last, no upgrade ---
             Config cu = Config.Parse("[timer]\ntype=custom\nminutes=17\n");
@@ -1402,8 +1411,7 @@ minutes=60
             Row cb45 = new Row(); cb45.Type = "contrabench"; cb45.Minutes = 45; cb45.Upgraded = true;
             passed += Check(fails, "contrabench upgrade scales with minutes (45 -> 39)", cb45.EffectiveMinutes == 39);
             passed += Check(fails, "contrabench upgraded flag survives the ini round-trip", Config.Parse("[timer]\ntype=contrabench\nupgraded=on\n").Rows[0].Upgraded);
-            Row fzv = new Row(); fzv.Type = "freezer"; fzv.Minutes = 30; fzv.Upgraded = true;
-            passed += Check(fails, "freezer still ignores the upgrade flag", fzv.EffectiveMinutes == 30);
+            passed += Check(fails, "freezer upgraded flag survives the ini round-trip", Config.Parse("[timer]\ntype=freezer\nupgraded=on\n").Rows[0].Upgraded);
 
             // --- engine: end detection + remind schedule, with a hand-turned clock ---
             DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
@@ -1494,6 +1502,14 @@ minutes=60
                 ef.RemoveRow(1);
                 ef.RemoveRow(3);
                 passed += Check(fails, "rows removed back to three", ef.cfg.Rows.Count == 3);
+
+                // --- freezer: the game-data number and its upgrade ---
+                passed += Check(fails, "freezer upgrade factor is 45/60", Row.UpgradeFactor("freezer") == 45.0 / 60.0);
+                Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 60; fz.Upgraded = true;
+                passed += Check(fails, "freezer upgraded runs 45", fz.EffectiveMinutes == 45);
+                passed += Check(fails, "freezer upgraded label says so", fz.DurationLabel == "45 minutes \u00b7 upgraded");
+                Row fz2 = new Row(); fz2.Type = "freezer"; fz2.Minutes = 60;
+                passed += Check(fails, "freezer plain runs 60", fz2.EffectiveMinutes == 60 && !fz2.DurationLabel.Contains("upgraded"));
 
                 // --- the six researched rows ---
                 passed += Check(fails, "grow defaults 60 Grow table", Row.DefaultMinutes("grow") == 60 && Row.DefaultName("grow") == "Grow table");

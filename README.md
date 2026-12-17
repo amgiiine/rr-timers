@@ -8,7 +8,7 @@ game — just the box.
 |---|---|---|
 | Workbench | 30 min | **24 min** (toggle) |
 | Contrabench | 30 min | **26 min** (toggle) |
-| Freezer | 45 min per load* | — |
+| Freezer | 60 min per load | **45 min** (toggle) |
 | Meth cook | 60 min | — |
 | Grow table | 60 min | —† |
 | Crate open | 15 min | — |
@@ -19,10 +19,20 @@ game — just the box.
 | Custom | your choice | — |
 
 Add one Freezer row per slot you run — a tier-1 freezer has 4 slots, tier 2 has 6,
-tier 3 has 8 — and each slot gets its own 45-minute countdown.
+tier 3 has 8 — and each slot gets its own countdown.
 
-*Community wikis claim 30 min per load but flag it unmeasured; play-measured batches ran longer, so the
-default is 45. Time one of your loads (Set remaining makes re-syncing easy) and set Minutes to match.
+**Freezer = 60 min, from the game's own data** (settled 2026-12-16). The startup
+balance table `cargoChargeWorkbenches` gives every freezer tier a 6-minute charge
+tick, and `cumulativeCargos` gives a Crystalline Concentrate 10 points to freeze —
+10 × 6 min = **60 min**. The same capture calibrates itself three ways: the grow
+table's 36-second tick × 100 points = the 60-min grow every source measured, the
+powder bag's 30-min open timer is the workbench 30 we all know, and the speedup
+bonuses (evaporator +11.7%, refrigerant +13%) match the community numbers exactly.
+The "30 min per load" the wikis quote was never measured — it was a guess that
+propagated (the helper app ships it flagged "not measured by us yet"). The
+**Upgraded** toggle (both freezer modules) = **45 min** by the subtractive model —
+the same formula that predicted both measured grow-table timings to the minute; if
+your upgraded freezer finishes elsewhere, Minutes → Other… and tell me the number.
 
 The six researched rows (added 2026-12-16, from the timers report — every number
 community-verified, the crate's 900-second open timer read straight from game data):
@@ -114,7 +124,7 @@ upgraded_default=off     ; new workbench rows start upgraded
 type=workbench           ; workbench | contrabench | freezer | meth | grow | crate | safe | city | tax | wipe | custom
 name=Workbench
 minutes=30               ; base minutes, before the upgrade cut
-upgraded=off             ; workbench/contrabench rows only: 30 becomes 24 (or 26)
+upgraded=off             ; workbench/contrabench/freezer rows: 30→24 (or 26), freezer 60→45
 ```
 
 Keep your own notes in `[settings]` — the app rewrites the `[timer]` blocks when you
