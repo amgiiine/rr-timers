@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile-verification only. The real build is build.ps1 (Windows, csc.exe).
+       This lets a Linux box type-check the exact source against the .NET Framework 4.8
+       reference assemblies, with the language pinned to C# 5 — the version the in-box
+       Windows compiler speaks. Build: dotnet build verify/RRTimers.verify.csproj -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>WinExe</OutputType>
+    <LangVersion>5</LangVersion>
+    <AssemblyName>RRTimers</AssemblyName>
+    <RootNamespace>RRTimers</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <OutputPath>tmp/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/RRTimers.cs" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Speech" />
+  </ItemGroup>
+</Project>

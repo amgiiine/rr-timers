@@ -1,0 +1,1214 @@
+// RR Timers - tiny click-to-start station timers for ROB RUN.
+// Workbench 30 min (24 when upgraded), Freezer 45 min, Meth cook 60 min. Add more rows for more benches.
+// Free to use and share. No network, no installs, no admin rights, no microphone, no hotkeys.
+// It never opens, reads, injects into or changes the game process, its files, its memory or its network traffic.
+// Build: see build.ps1 (uses the C# compiler that ships with Windows).
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Media;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Speech.Synthesis;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("RR Timers")]
+[assembly: AssemblyDescription("Click-to-start station timers for ROB RUN. Offline. Free.")]
+[assembly: AssemblyProduct("RR Timers")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+namespace RRTimers
+{
+    // One station timer. The upgrade cut only applies to workbench rows.
+    class Row
+    {
+        public string Type = "workbench";   // workbench | freezer | meth
+        public string Name = "Workbench";
+        public double Minutes = 30;
+        public bool Upgraded;
+        public bool Running;
+        public bool Ready;
+        public DateTime EndsUtc;
+        public DateTime NextRemindUtc = DateTime.MaxValue;
+
+        public const double UpgradeCut = 0.8;   // 30 min -> 24 min
+
+        public static Color ColorOf(string type)
+        {
+            if (type == "freezer") return Color.FromArgb(96, 165, 250);   // #60A5FA
+            if (type == "meth") return Color.FromArgb(248, 113, 113);     // #F87171
+            return Color.FromArgb(74, 222, 128);                          // #4ADE80
+        }
+
+        public static string DefaultName(string type)
+        {
+            if (type == "freezer") return "Freezer";
+            if (type == "meth") return "Meth cook";
+            return "Workbench";
+        }
+
+        public static double DefaultMinutes(string type)
+        {
+            if (type == "freezer") return 45;
+            if (type == "meth") return 60;
+            return 30;
+        }
+
+        // The upgrade applies at the next start, so a running timer is never cut short mid-cycle.
+        public double EffectiveMinutes
+        {
+            get
+            {
+                if (Upgraded && Type == "workbench")
+                    return Math.Max(1, Math.Round(Minutes * UpgradeCut));
+                return Minutes;
+            }
+        }
+
+        public int TotalSeconds { get { return Math.Max(1, (int)Math.Round(EffectiveMinutes * 60.0)); } }
+
+        public string DurationLabel
+        {
+            get
+            {
+                string label;
+                if (EffectiveMinutes >= 60 && Math.Abs(EffectiveMinutes % 60) < 0.001)
+                {
+                    int h = (int)(EffectiveMinutes / 60);
+                    label = h == 1 ? "1 hour" : h + " hours";
+                }
+                else if (EffectiveMinutes < 1) label = TotalSeconds + " seconds";
+                else label = EffectiveMinutes.ToString("0.##", CultureInfo.InvariantCulture) + " minutes";
+                if (Upgraded && Type == "workbench") label += " \u00b7 upgraded";
+                return label;
+            }
+        }
+    }
+
+    class Config
+    {
+        public bool Voice = true;
+        public int Volume = 100;
+        public int RemindSeconds = 120;
+        public int Opacity = 92;
+        public bool TopMost = true;
+        public bool UpgradedDefault;
+        public List<Row> Rows = new List<Row>();
+        public string Path;
+
+        public const string DefaultText =
+@"; RR Timers settings
+; Edit, save, then right-click the timer box and pick Reload settings.
+; Lines starting with ; are notes. The app rewrites the [timer] blocks when
+; you add or remove rows, so keep your own notes in [settings].
+
+[settings]
+volume=100               ; 0 to 100
+voice=on                 ; say ""Workbench is ready"" out loud when a timer finishes
+remind_every_seconds=120 ; repeat the alert while a timer sits finished. 0 = alert once
+opacity=92               ; 30 to 100
+always_on_top=on
+upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 30)
+
+; One [timer] block per row. type= workbench, freezer or meth.
+; workbench rows can be upgraded=on: 30 minutes becomes 24.
+
+[timer]
+type=workbench
+name=Workbench
+minutes=30
+upgraded=off
+
+[timer]
+type=freezer
+name=Freezer
+minutes=45
+
+[timer]
+type=meth
+name=Meth cook
+minutes=60
+";
+
+        static bool On(string v)
+        {
+            v = v.Trim().ToLowerInvariant();
+            return v == "on" || v == "yes" || v == "true" || v == "1";
+        }
+
+        static string StripNote(string v)
+        {
+            int i = v.IndexOf(" ;", StringComparison.Ordinal);
+            if (i >= 0) v = v.Substring(0, i);
+            i = v.IndexOf("\t;", StringComparison.Ordinal);
+            if (i >= 0) v = v.Substring(0, i);
+            return v.Trim();
+        }
+
+        public static string FindPath()
+        {
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+            string local = System.IO.Path.Combine(exeDir, "RRTimers.ini");
+            if (File.Exists(local)) return local;
+            try
+            {
+                string probe = System.IO.Path.Combine(exeDir, "rrt_write_test.tmp");
+                File.WriteAllText(probe, "x");
+                File.Delete(probe);
+                return local;
+            }
+            catch
+            {
+                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RRTimers");
+                Directory.CreateDirectory(dir);
+                return System.IO.Path.Combine(dir, "RRTimers.ini");
+            }
+        }
+
+        public static Config Load(string path)
+        {
+            if (!File.Exists(path))
+            {
+                try { File.WriteAllText(path, new Config().BuildIni(), Encoding.UTF8); } catch { }
+            }
+            string text;
+            try { text = File.ReadAllText(path); } catch { text = ""; }
+            Config c = Parse(text);
+            c.Path = path;
+            return c;
+        }
+
+        public static Config Parse(string text)
+        {
+            Config c = new Config();
+            Row cur = null;
+            bool inSettings = false;
+            string[] lines = (text ?? "").Replace("\r", "").Split('\n');
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == ';') continue;
+                if (line[0] == '[')
+                {
+                    string sec = line.Trim('[', ']', ' ').ToLowerInvariant();
+                    if (sec == "timer") { cur = new Row(); c.Rows.Add(cur); inSettings = false; }
+                    else { cur = null; inSettings = (sec == "settings"); }
+                    continue;
+                }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim().ToLowerInvariant();
+                string val = StripNote(line.Substring(eq + 1));
+                try
+                {
+                    if (cur != null)
+                    {
+                        if (key == "type")
+                        {
+                            string tv = val.ToLowerInvariant();
+                            cur.Type = tv == "freezer" || tv == "meth" ? tv : "workbench";
+                        }
+                        else if (key == "name" && val.Length > 0) cur.Name = val;
+                        else if (key == "minutes")
+                        {
+                            double m = double.Parse(val, CultureInfo.InvariantCulture);
+                            if (m > 0) cur.Minutes = Math.Min(24.0 * 60, m);
+                        }
+                        else if (key == "upgraded") cur.Upgraded = On(val);
+                    }
+                    else if (inSettings)
+                    {
+                        if (key == "voice") c.Voice = On(val);
+                        else if (key == "volume") c.Volume = Math.Min(100, Math.Max(0, int.Parse(val)));
+                        else if (key == "remind_every_seconds") c.RemindSeconds = Math.Max(0, int.Parse(val));
+                        else if (key == "opacity") c.Opacity = Math.Min(100, Math.Max(30, int.Parse(val)));
+                        else if (key == "always_on_top") c.TopMost = On(val);
+                        else if (key == "upgraded_default") c.UpgradedDefault = On(val);
+                    }
+                }
+                catch { }
+            }
+            // a [timer] block that never said its type keeps the workbench defaults
+            foreach (Row r in c.Rows)
+            {
+                if (String.IsNullOrEmpty(r.Name)) r.Name = Row.DefaultName(r.Type);
+                if (r.Minutes <= 0) r.Minutes = Row.DefaultMinutes(r.Type);
+            }
+            if (c.Rows.Count == 0) c.Rows.AddRange(DefaultRows());
+            return c;
+        }
+
+        public static List<Row> DefaultRows()
+        {
+            List<Row> rows = new List<Row>();
+            rows.Add(new Row());
+            Row f = new Row(); f.Type = "freezer"; f.Name = "Freezer"; f.Minutes = 45; rows.Add(f);
+            Row m = new Row(); m.Type = "meth"; m.Name = "Meth cook"; m.Minutes = 60; rows.Add(m);
+            return rows;
+        }
+
+        // The full file: settings first, then one block per row. Used on first run and
+        // whenever rows are added, removed, toggled or reset.
+        public string BuildIni()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("; RR Timers settings");
+            sb.AppendLine("; Lines starting with ; are notes. The app rewrites the [timer] blocks when");
+            sb.AppendLine("; you add or remove rows, so keep your own notes in [settings].");
+            sb.AppendLine();
+            sb.AppendLine("[settings]");
+            sb.AppendLine("volume=" + Volume + "               ; 0 to 100");
+            sb.AppendLine("voice=" + (Voice ? "on" : "off") + "                 ; say the alert out loud when a timer finishes");
+            sb.AppendLine("remind_every_seconds=" + RemindSeconds + " ; repeat the alert while a timer sits finished. 0 = alert once");
+            sb.AppendLine("opacity=" + Opacity + "               ; 30 to 100");
+            sb.AppendLine("always_on_top=" + (TopMost ? "on" : "off"));
+            sb.AppendLine("upgraded_default=" + (UpgradedDefault ? "on" : "off") + "     ; new workbench rows start upgraded");
+            sb.AppendLine();
+            foreach (Row r in Rows)
+            {
+                sb.AppendLine("[timer]");
+                sb.AppendLine("type=" + r.Type);
+                sb.AppendLine("name=" + r.Name);
+                sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
+                if (r.Type == "workbench") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        public void Save()
+        {
+            try { File.WriteAllText(Path, BuildIni(), Encoding.UTF8); } catch { }
+        }
+
+        // Rewrites one key in the [settings] block and keeps the note after it.
+        public void SaveSetting(string key, string value)
+        {
+            try
+            {
+                string[] lines = File.ReadAllLines(Path);
+                bool inSettings = false;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string tr = lines[i].Trim();
+                    if (tr.StartsWith("[")) { inSettings = tr.ToLowerInvariant().StartsWith("[settings"); continue; }
+                    if (!inSettings || !tr.ToLowerInvariant().StartsWith(key + "=")) continue;
+                    int note = lines[i].IndexOf(" ;", StringComparison.Ordinal);
+                    string head = key + "=" + value;
+                    lines[i] = note >= 0 ? head.PadRight(Math.Max(head.Length + 1, note + 1)) + lines[i].Substring(note + 1) : head;
+                    File.WriteAllLines(Path, lines);
+                    return;
+                }
+            }
+            catch { }
+        }
+    }
+
+    // Chimes are generated in memory so the app stays a single file.
+    static class Sounds
+    {
+        static byte[] Tone(double[] freqs, double noteSec, double volume)
+        {
+            const int rate = 22050;
+            int per = (int)(rate * noteSec);
+            int total = per * freqs.Length + rate / 10;
+            short[] data = new short[total];
+            for (int n = 0; n < freqs.Length; n++)
+            {
+                for (int i = 0; i < per; i++)
+                {
+                    double t = (double)i / rate;
+                    double env = Math.Min(1.0, i / (rate * 0.008)) * Math.Exp(-3.2 * t / noteSec);
+                    double v = Math.Sin(2 * Math.PI * freqs[n] * t) * 0.75 + Math.Sin(4 * Math.PI * freqs[n] * t) * 0.2;
+                    data[n * per + i] = (short)(v * env * volume * 14000);
+                }
+            }
+            MemoryStream ms = new MemoryStream();
+            BinaryWriter w = new BinaryWriter(ms);
+            int bytes = total * 2;
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + bytes);
+            w.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16);
+            w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(bytes);
+            foreach (short s in data) w.Write(s);
+            w.Flush();
+            return ms.ToArray();
+        }
+
+        public static byte[] Alert(int index, double volume)
+        {
+            double[][] sets = new double[][] {
+                new double[] { 659.25, 783.99, 1046.5, 1318.5 },
+                new double[] { 1318.5, 987.77, 1318.5, 1567.98 },
+                new double[] { 523.25, 659.25, 783.99, 1046.5 },
+                new double[] { 880, 1108.73, 1318.5, 1760 }
+            };
+            return Tone(sets[index % sets.Length], 0.16, volume);
+        }
+
+        public static byte[] Blip(double volume)
+        {
+            return Tone(new double[] { 880, 1174.66 }, 0.07, volume * 0.6);
+        }
+    }
+
+    class OverlayForm : Form
+    {
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        Config cfg;
+        SpeechSynthesizer synth;
+        readonly object audioLock = new object();
+
+        System.Windows.Forms.Timer tick;
+        NotifyIcon tray;
+        ContextMenuStrip trayMenu;
+        Font fName, fTime, fSub, fStatus;
+        int hoverRow = -1;
+        string statusText = "";
+        DateTime statusUntilUtc = DateTime.MinValue;
+        bool blink;
+        string lastPaintKey = "";
+        float DPI = 1f;
+
+        // counts alerts so the self-test can pin the remind schedule without listening to anything
+        public int AlertsFired;
+
+        // the self-test replaces this to walk time by hand; everything reads it, never DateTime.UtcNow directly
+        public static Func<DateTime> Clock = delegate { return DateTime.UtcNow; };
+        public bool Silent;   // self-test: no sound, no speech
+
+        // drag / click
+        bool mouseDown, dragged;
+        int downClicks;
+        Point downScreen, downLocation;
+
+        const int W = 292, PAD = 10, ROW = 52, STATUS = 24;
+
+        public OverlayForm(Config c)
+        {
+            cfg = c;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(17, 19, 24);
+            Text = "RR Timers";
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                try { DPI = g.DpiX / 96f; } catch { DPI = 1f; }
+            }
+            fName = new Font("Segoe UI Semibold", 10.5f);
+            fTime = new Font("Segoe UI Semibold", 18f);
+            fSub = new Font("Segoe UI", 8f);
+            fStatus = new Font("Segoe UI", 8f);
+
+            // the tray menu is its own strip, built fresh each time it opens; the box's
+            // right-click builds either the row menu or the main menu into `menuRows`
+            menuRows = new ContextMenuStrip();
+            trayMenu = new ContextMenuStrip();
+            trayMenu.Opening += delegate(object o, System.ComponentModel.CancelEventArgs e) { BuildMenu(trayMenu); e.Cancel = false; };
+            trayMenu.Items.Add("x"); // placeholder so Opening fires
+
+            try
+            {
+                tray = new NotifyIcon();
+                tray.Icon = SystemIcons.Application;
+                tray.Text = "RR Timers";
+                tray.ContextMenuStrip = trayMenu;
+                tray.Visible = true;
+                tray.MouseClick += delegate(object o, MouseEventArgs e)
+                {
+                    if (e.Button == MouseButtons.Left) Visible = !Visible;
+                };
+            }
+            catch { tray = null; }   // no tray area (some hosts)
+
+            tick = new System.Windows.Forms.Timer();
+            tick.Interval = 500;
+            tick.Tick += delegate { OnTick(); };
+
+            ApplyConfig(true);
+            LoadState();
+            tick.Start();
+        }
+
+        int Px(float v) { return (int)Math.Round(v * DPI); }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE: clicking the box never steals focus from the game
+                cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW: keep it out of Alt+Tab
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
+        }
+
+        void ApplyConfig(bool first)
+        {
+            Size = new Size(Px(W), Px(PAD + cfg.Rows.Count * ROW + STATUS + 4));
+            Opacity = cfg.Opacity / 100.0;
+            TopMost = cfg.TopMost;
+            if (first)
+            {
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                Location = new Point(wa.Right - Width - Px(16), wa.Top + Px(120));
+            }
+            if (synth == null)
+            {
+                try { synth = new SpeechSynthesizer(); synth.SetOutputToDefaultAudioDevice(); }
+                catch { synth = null; }
+            }
+            if (synth != null) { try { synth.Volume = Math.Min(100, cfg.Volume); } catch { } }
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        // ---------- rows: start / stop / alerts ----------
+
+        void StartRow(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            r.Running = true;
+            r.Ready = false;
+            r.EndsUtc = Clock().AddSeconds(r.TotalSeconds);
+            r.NextRemindUtc = DateTime.MaxValue;
+            SaveState();
+            Flash(r.Name + " timer set, " + r.DurationLabel);
+            PlayAsync(Sounds.Blip(cfg.Volume / 100.0), null);
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        void StopRow(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            r.Running = false;
+            r.Ready = false;
+            r.NextRemindUtc = DateTime.MaxValue;
+            SaveState();
+            Flash(r.Name + " timer stopped");
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        void FireAlert(int idx, bool first)
+        {
+            Row r = cfg.Rows[idx];
+            AlertsFired++;
+            string say = r.Name + " is ready.";
+            PlayAsync(Sounds.Alert(idx, cfg.Volume / 100.0), cfg.Voice ? say : null);
+            if (first && tray != null)
+            {
+                try { tray.ShowBalloonTip(8000, r.Name + " is ready", say, ToolTipIcon.None); } catch { }
+            }
+        }
+
+        void OnTick()
+        {
+            DateTime now = Clock();
+            blink = !blink;
+            bool changed = false;
+            for (int i = 0; i < cfg.Rows.Count; i++)
+            {
+                Row r = cfg.Rows[i];
+                if (r.Running && now >= r.EndsUtc)
+                {
+                    r.Running = false;
+                    r.Ready = true;
+                    r.NextRemindUtc = cfg.RemindSeconds > 0 ? now.AddSeconds(cfg.RemindSeconds) : DateTime.MaxValue;
+                    SaveState();
+                    FireAlert(i, true);
+                    changed = true;
+                }
+                else if (r.Ready && now >= r.NextRemindUtc)
+                {
+                    r.NextRemindUtc = now.AddSeconds(Math.Max(15, cfg.RemindSeconds));
+                    FireAlert(i, false);
+                    changed = true;
+                }
+            }
+            if (changed) lastPaintKey = "";
+            string key = PaintKey(now);
+            if (key != lastPaintKey) { lastPaintKey = key; Invalidate(); }
+        }
+
+        static string Fmt(double seconds)
+        {
+            int sec = (int)Math.Ceiling(Math.Max(0, seconds));
+            int h = sec / 3600, m = (sec % 3600) / 60, ss = sec % 60;
+            if (h > 0) return h + ":" + m.ToString("00") + ":" + ss.ToString("00");
+            return m + ":" + ss.ToString("00");
+        }
+
+        string PaintKey(DateTime now)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (Row r in cfg.Rows)
+            {
+                if (r.Running) sb.Append(Fmt((r.EndsUtc - now).TotalSeconds));
+                else if (r.Ready) sb.Append("R").Append(blink ? "1" : "0").Append(Fmt((now - r.EndsUtc).TotalSeconds));
+                else sb.Append("-");
+                sb.Append('|');
+            }
+            if (DateTime.Now < statusUntilUtc) sb.Append(statusText);
+            return sb.ToString();
+        }
+
+        void Flash(string text)
+        {
+            statusText = text;
+            statusUntilUtc = DateTime.Now.AddSeconds(5);
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        void PlayAsync(byte[] wav, string say)
+        {
+            if (Silent) return;
+            if (cfg.Volume <= 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                lock (audioLock)
+                {
+                    try
+                    {
+                        if (wav != null)
+                        {
+                            using (MemoryStream ms = new MemoryStream(wav))
+                            using (SoundPlayer sp = new SoundPlayer(ms)) sp.PlaySync();
+                        }
+                        if (say != null && synth != null) synth.Speak(say);
+                    }
+                    catch { }
+                }
+            });
+        }
+
+        // ---------- state ----------
+
+        string StatePath()
+        {
+            return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(cfg.Path), "RRTimers.state");
+        }
+
+        void SaveState()
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("pos=" + Location.X + "," + Location.Y);
+                for (int i = 0; i < cfg.Rows.Count; i++)
+                {
+                    Row r = cfg.Rows[i];
+                    if (r.Running || r.Ready)
+                        sb.AppendLine("end." + i + "." + r.Type + "=" + r.EndsUtc.Ticks);
+                }
+                File.WriteAllText(StatePath(), sb.ToString());
+            }
+            catch { }
+        }
+
+        void LoadState()
+        {
+            try
+            {
+                string path = StatePath();
+                if (!File.Exists(path)) return;
+                DateTime now = Clock();
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = line.Substring(0, eq), v = line.Substring(eq + 1);
+                    if (k == "pos")
+                    {
+                        string[] xy = v.Split(',');
+                        Point p = new Point(int.Parse(xy[0]), int.Parse(xy[1]));
+                        Rectangle r = new Rectangle(p, Size);
+                        foreach (Screen sc in Screen.AllScreens)
+                        {
+                            if (sc.WorkingArea.IntersectsWith(r)) { Location = p; break; }
+                        }
+                    }
+                    else if (k.StartsWith("end."))
+                    {
+                        string[] parts = k.Substring(4).Split('.');
+                        int idx;
+                        if (parts.Length == 2 && int.TryParse(parts[0], out idx) && idx >= 0 && idx < cfg.Rows.Count)
+                        {
+                            Row r = cfg.Rows[idx];
+                            if (r.Type != parts[1]) continue;
+                            r.EndsUtc = new DateTime(long.Parse(v), DateTimeKind.Utc);
+                            if (r.EndsUtc > now) r.Running = true;
+                            else if ((now - r.EndsUtc).TotalHours < 6) { r.Ready = true; r.NextRemindUtc = DateTime.MaxValue; }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // ---------- config changes from the menus ----------
+
+        void SaveRowsIni()
+        {
+            cfg.Save();   // full rewrite: rows are app-managed blocks
+        }
+
+        void Reload()
+        {
+            List<string> oldTypes = new List<string>();
+            foreach (Row r in cfg.Rows) oldTypes.Add(r.Type);
+            Config n = Config.Load(cfg.Path);
+            for (int i = 0; i < n.Rows.Count && i < oldTypes.Count; i++)
+            {
+                if (n.Rows[i].Type != oldTypes[i]) continue;
+                Row o = cfg.Rows[i];
+                if (o.Running || o.Ready)
+                {
+                    n.Rows[i].Running = o.Running;
+                    n.Rows[i].Ready = o.Ready;
+                    n.Rows[i].EndsUtc = o.EndsUtc;
+                    n.Rows[i].NextRemindUtc = o.NextRemindUtc;
+                }
+            }
+            cfg = n;
+            ApplyConfig(false);
+            Flash("settings reloaded");
+        }
+
+        void AddRow(string type)
+        {
+            Row r = new Row();
+            r.Type = type;
+            r.Name = Row.DefaultName(type);
+            r.Minutes = Row.DefaultMinutes(type);
+            int same = 1;
+            foreach (Row o in cfg.Rows) if (o.Type == type) same++;
+            if (same > 1) r.Name = r.Name + " " + same;
+            r.Upgraded = type == "workbench" && cfg.UpgradedDefault;
+            cfg.Rows.Add(r);
+            SaveRowsIni();
+            ApplyConfig(false);
+            Flash(r.Name + " added, " + r.DurationLabel);
+        }
+
+        void RemoveRow(int idx)
+        {
+            if (cfg.Rows.Count <= 1) return;
+            string name = cfg.Rows[idx].Name;
+            cfg.Rows.RemoveAt(idx);
+            SaveRowsIni();
+            ApplyConfig(false);
+            Flash(name + " removed");
+        }
+
+        void ToggleUpgraded(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            if (r.Type != "workbench") return;
+            r.Upgraded = !r.Upgraded;
+            SaveRowsIni();
+            Flash(r.Name + " set to " + r.DurationLabel);
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        void ResetAll()
+        {
+            Config n = new Config();
+            n.Voice = cfg.Voice; n.Volume = cfg.Volume; n.RemindSeconds = cfg.RemindSeconds;
+            n.Opacity = cfg.Opacity; n.TopMost = cfg.TopMost; n.UpgradedDefault = cfg.UpgradedDefault;
+            n.Path = cfg.Path;
+            cfg = n;
+            SaveRowsIni();
+            try { File.Delete(StatePath()); } catch { }
+            ApplyConfig(false);
+            Flash("all timers reset");
+        }
+
+        // ---------- menus ----------
+
+        void AddMenuItems(ContextMenuStrip m)
+        {
+            m.Items.Add("Add Workbench", null, delegate { AddRow("workbench"); });
+            m.Items.Add("Add Freezer", null, delegate { AddRow("freezer"); });
+            m.Items.Add("Add Meth cook", null, delegate { AddRow("meth"); });
+            m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
+            m.Items.Add(new ToolStripSeparator());
+
+            ToolStripMenuItem top = new ToolStripMenuItem("Always on top");
+            top.Checked = cfg.TopMost;
+            top.Click += delegate { cfg.TopMost = !cfg.TopMost; TopMost = cfg.TopMost; cfg.SaveSetting("always_on_top", cfg.TopMost ? "on" : "off"); };
+            m.Items.Add(top);
+            ToolStripMenuItem v = new ToolStripMenuItem("Voice alerts");
+            v.Checked = cfg.Voice;
+            v.Click += delegate { cfg.Voice = !cfg.Voice; cfg.SaveSetting("voice", cfg.Voice ? "on" : "off"); Flash(cfg.Voice ? "voice on" : "voice off"); };
+            m.Items.Add(v);
+            ToolStripMenuItem remind = new ToolStripMenuItem("Remind every");
+            int[] choices = new int[] { 0, 30, 60, 120, 300 };
+            foreach (int secs in choices)
+            {
+                string label = secs == 0 ? "once" : secs < 60 ? secs + " s" : (secs / 60) + " min";
+                ToolStripMenuItem it = new ToolStripMenuItem(label);
+                it.Checked = cfg.RemindSeconds == secs;
+                int val = secs;
+                it.Click += delegate { cfg.RemindSeconds = val; cfg.SaveSetting("remind_every_seconds", val.ToString()); };
+                remind.DropDown.Items.Add(it);
+            }
+            m.Items.Add(remind);
+            ToolStripMenuItem op = new ToolStripMenuItem("Opacity");
+            int[] ops = new int[] { 50, 75, 92, 100 };
+            foreach (int pct in ops)
+            {
+                ToolStripMenuItem it = new ToolStripMenuItem(pct + "%");
+                it.Checked = cfg.Opacity == pct;
+                int val = pct;
+                it.Click += delegate { cfg.Opacity = val; Opacity = val / 100.0; cfg.SaveSetting("opacity", val.ToString()); };
+                op.DropDown.Items.Add(it);
+            }
+            m.Items.Add(op);
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Edit settings", null, delegate
+            {
+                try { System.Diagnostics.Process.Start("notepad.exe", "\"" + cfg.Path + "\""); } catch { }
+            });
+            m.Items.Add("Reload settings", null, delegate { Reload(); });
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(Visible ? "Hide timer box" : "Show timer box", null, delegate { Visible = !Visible; });
+            m.Items.Add("Exit", null, delegate { Close(); });
+        }
+
+        void BuildMenu(ContextMenuStrip m)
+        {
+            m.Items.Clear();
+            AddMenuItems(m);
+        }
+
+        void BuildRowMenu(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            menuRows.Items.Clear();
+            string lead = (r.Running || r.Ready) ? "Restart " : "Start ";
+            menuRows.Items.Add(lead + r.Name + " (" + r.DurationLabel + ")", null, delegate { StartRow(idx); });
+            if (r.Running || r.Ready)
+                menuRows.Items.Add("Stop " + r.Name, null, delegate { StopRow(idx); });
+            if (r.Type == "workbench")
+            {
+                ToolStripMenuItem up = new ToolStripMenuItem("Upgraded (24 min)");
+                up.Checked = r.Upgraded;
+                up.Click += delegate { ToggleUpgraded(idx); };
+                menuRows.Items.Add(up);
+            }
+            menuRows.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem rem = new ToolStripMenuItem("Remove " + r.Name);
+            rem.Enabled = cfg.Rows.Count > 1;
+            rem.Click += delegate { RemoveRow(idx); };
+            menuRows.Items.Add(rem);
+            menuRows.Items.Add(new ToolStripSeparator());
+            menuRows.Items.Add("More...", null, delegate { SetForegroundWindow(Handle); BuildMenu(menuRows); menuRows.Show(Cursor.Position); });
+        }
+
+        ContextMenuStrip menuRows;   // the per-row menu, built on right-click over a row
+
+        // ---------- mouse ----------
+
+        int RowAt(Point p)
+        {
+            int y = p.Y - Px(PAD);
+            if (y < 0) return -1;
+            int idx = y / Px(ROW);
+            return idx < cfg.Rows.Count ? idx : -1;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                mouseDown = true; dragged = false; downClicks = e.Clicks;
+                downScreen = Cursor.Position; downLocation = Location;
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoverRow != -1) { hoverRow = -1; Cursor = Cursors.Default; Invalidate(); }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!mouseDown)
+            {
+                int hr = RowAt(e.Location);
+                if (hr != hoverRow) { hoverRow = hr; Cursor = hr >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+                return;
+            }
+            Point c = Cursor.Position;
+            int dx = c.X - downScreen.X, dy = c.Y - downScreen.Y;
+            if (!dragged && Math.Abs(dx) + Math.Abs(dy) < Px(5)) return;
+            dragged = true;
+            Location = new Point(downLocation.X + dx, downLocation.Y + dy);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && mouseDown)
+            {
+                mouseDown = false;
+                if (dragged) { SaveState(); return; }
+                int idx = RowAt(e.Location);
+                if (idx < 0) return;
+                Row r = cfg.Rows[idx];
+                // One click starts an idle or finished timer. A running one needs a double-click so a
+                // stray click cannot reset it.
+                if (!r.Running) { StartRow(idx); return; }
+                if (downClicks >= 2) StartRow(idx);
+                else Flash("double-click to restart " + r.Name);
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                int idx = RowAt(e.Location);
+                SetForegroundWindow(Handle);
+                if (idx >= 0) { BuildRowMenu(idx); menuRows.Show(Cursor.Position); }
+                else { BuildMenu(menuRows); menuRows.Show(Cursor.Position); }
+            }
+        }
+
+        // ---------- paint ----------
+
+        static GraphicsPath Round(RectangleF r, float rad)
+        {
+            GraphicsPath p = new GraphicsPath();
+            float d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Render(e.Graphics, Clock());
+        }
+
+        public void Render(Graphics g, DateTime now)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(BackColor);
+            Color textCol = Color.FromArgb(242, 244, 247);
+            Color dim = Color.FromArgb(138, 145, 158);
+            Color track = Color.FromArgb(40, 44, 52);
+
+            using (Pen border = new Pen(Color.FromArgb(46, 50, 60), 1f))
+                g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+
+            StringFormat right = new StringFormat();
+            right.Alignment = StringAlignment.Far;
+            right.LineAlignment = StringAlignment.Center;
+            StringFormat left = new StringFormat(StringFormatFlags.NoWrap);
+            left.Trimming = StringTrimming.EllipsisCharacter;
+
+            for (int i = 0; i < cfg.Rows.Count; i++)
+            {
+                Row r = cfg.Rows[i];
+                float top = Px(PAD) + i * Px(ROW);
+                RectangleF row = new RectangleF(Px(6), top, Width - Px(12), Px(ROW) - Px(6));
+                Color col = Row.ColorOf(r.Type);
+
+                string timeText, sub;
+                float frac = 0f;
+                Color timeCol = textCol;
+                if (r.Running)
+                {
+                    double rem = (r.EndsUtc - now).TotalSeconds;
+                    timeText = Fmt(rem);
+                    frac = (float)Math.Max(0, Math.Min(1, rem / r.TotalSeconds));
+                    sub = "ready at " + r.EndsUtc.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture);
+                }
+                else if (r.Ready)
+                {
+                    timeText = "READY";
+                    sub = "waiting " + Fmt((now - r.EndsUtc).TotalSeconds) + "  \u00b7  click to restart";
+                    using (GraphicsPath p = Round(row, Px(7)))
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(blink ? 235 : 150, col)))
+                        g.FillPath(b, p);
+                    timeCol = Color.FromArgb(12, 14, 18);
+                }
+                else
+                {
+                    timeText = "--:--";
+                    timeCol = Color.FromArgb(90, 96, 108);
+                    sub = r.DurationLabel + "  \u00b7  click to start";
+                }
+
+                Color nameCol = r.Ready ? Color.FromArgb(12, 14, 18) : col;
+                Color subCol = r.Ready ? Color.FromArgb(30, 34, 40) : dim;
+                bool hot = hoverRow == i;
+
+                RectangleF nameRect = new RectangleF(row.X + Px(8), top + Px(3), row.Width - Px(16), Px(20));
+                RectangleF subRect = new RectangleF(row.X + Px(9), top + Px(22), row.Width - Px(18), Px(16));
+                RectangleF timeRect = new RectangleF(row.Right - Px(76), top, Px(70), Px(ROW) - Px(12));
+                using (SolidBrush b = new SolidBrush(nameCol)) g.DrawString(r.Name.ToUpperInvariant(), fName, b, nameRect, left);
+                using (SolidBrush b = new SolidBrush(subCol)) g.DrawString(sub, fSub, b, subRect, left);
+                using (SolidBrush b = new SolidBrush(timeCol)) g.DrawString(timeText, fTime, b, timeRect, right);
+                if (hot && !r.Ready)
+                {
+                    using (Pen hp = new Pen(Color.FromArgb(70, 255, 255, 255), 1f))
+                        g.DrawRectangle(hp, row.X, row.Y, row.Width, row.Height);
+                }
+
+                if (!r.Ready)
+                {
+                    RectangleF bar = new RectangleF(row.X + Px(8), top + Px(ROW) - Px(11), row.Width - Px(16), Px(3));
+                    using (SolidBrush b = new SolidBrush(track)) g.FillRectangle(b, bar);
+                    if (frac > 0)
+                        using (SolidBrush b = new SolidBrush(col)) g.FillRectangle(b, bar.X, bar.Y, bar.Width * frac, bar.Height);
+                }
+            }
+
+            // status line
+            float sy = Px(PAD) + cfg.Rows.Count * Px(ROW);
+            string status = DateTime.Now < statusUntilUtc ? statusText : cfg.Rows.Count + " timers  \u00b7  click a row to start it";
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(110, 116, 128)))
+                g.DrawString(status, fStatus, b, new RectangleF(Px(14), sy, Width - Px(26), Px(STATUS)), left);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            SaveState();
+            if (tray != null) { tray.Visible = false; tray.Dispose(); }
+            tick.Stop();
+            base.OnFormClosed(e);
+        }
+
+        // ---------- self-test (RRTimers.exe --selftest <folder>) ----------
+        // Runs the checks headless (works under xvfb on Linux too), renders sample states
+        // to PNGs and writes a report. Exit code 1 on any failure.
+
+        static int Check(List<string> fails, string name, bool ok)
+        {
+            if (!ok) fails.Add(name);
+            return ok ? 1 : 0;
+        }
+
+        static int PxOf(OverlayForm f, int v) { return (int)Math.Round(v * f.DPI); }
+
+        void Shot(string path, DateTime now)
+        {
+            using (Bitmap bmp = new Bitmap(Width, Height))
+            {
+                using (Graphics g = Graphics.FromImage(bmp)) Render(g, now);
+                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        public int SelfTest(string outDir)
+        {
+            List<string> fails = new List<string>();
+            List<string> logLines = new List<string>();
+            int passed = 0;
+            string iniPath = System.IO.Path.Combine(outDir, "selftest.ini");
+
+            // --- config: defaults parse ---
+            Config d = Config.Parse("");
+            passed += Check(fails, "empty text gives 3 rows", d.Rows.Count == 3);
+            passed += Check(fails, "row 1 workbench 30", d.Rows[0].Type == "workbench" && d.Rows[0].Minutes == 30 && d.Rows[0].Name == "Workbench");
+            passed += Check(fails, "row 2 freezer 45", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 45 && d.Rows[1].Name == "Freezer");
+            passed += Check(fails, "row 3 meth 60", d.Rows[2].Type == "meth" && d.Rows[2].Minutes == 60 && d.Rows[2].Name == "Meth cook");
+            passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost && !d.UpgradedDefault);
+
+            // --- config: full round-trip through BuildIni ---
+            d.Rows[0].Upgraded = true;
+            d.UpgradedDefault = true;
+            d.RemindSeconds = 0;
+            Config rt = Config.Parse(d.BuildIni());
+            passed += Check(fails, "round-trip rows", rt.Rows.Count == 3 && rt.Rows[0].Upgraded && !rt.Rows[1].Upgraded && rt.Rows[2].Minutes == 60);
+            passed += Check(fails, "round-trip settings", rt.UpgradedDefault && rt.RemindSeconds == 0 && rt.Opacity == 92);
+
+            // --- config: junk never throws, falls back sanely ---
+            Config junk = Config.Parse("[settings]\nvolume=abc\nopacity=5000\nremind_every_seconds=-5\n[timer]\ntype=sandwich\nminutes=xyz\nname=\n[timer]\n\n");
+            passed += Check(fails, "junk volume falls back", junk.Volume == 100);
+            passed += Check(fails, "junk opacity clamps", junk.Opacity == 100);
+            passed += Check(fails, "junk remind clamps", junk.RemindSeconds == 0);
+            passed += Check(fails, "unknown type becomes workbench", junk.Rows.Count == 2 && junk.Rows[0].Type == "workbench");
+            passed += Check(fails, "bad minutes fall back to type default", junk.Rows[0].Minutes == 30 && junk.Rows[0].Name == "Workbench");
+            passed += Check(fails, "typeless timer block gets defaults", junk.Rows[1].Type == "workbench" && junk.Rows[1].Minutes == 30);
+
+            // --- upgrade math ---
+            Row w = new Row();
+            passed += Check(fails, "workbench base 30", w.EffectiveMinutes == 30 && w.TotalSeconds == 1800);
+            w.Upgraded = true;
+            passed += Check(fails, "workbench upgraded 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
+            Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 45; fz.Upgraded = true;
+            passed += Check(fails, "freezer ignores the upgrade flag", fz.EffectiveMinutes == 45);
+            Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
+            passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
+
+            // --- engine: end detection + remind schedule, with a hand-turned clock ---
+            DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+            Config ec = Config.Parse("");
+            ec.Path = iniPath;
+            OverlayForm ef = new OverlayForm(ec);
+            ef.Silent = true;
+            Clock = delegate { return t0; };
+            try
+            {
+                ef.cfg.Rows[0].Upgraded = true;
+                ef.StartRow(0);
+                passed += Check(fails, "start sets ends at +24 min for upgraded workbench", ef.cfg.Rows[0].Running && ef.cfg.Rows[0].EndsUtc == t0.AddMinutes(24));
+
+                Clock = delegate { return t0.AddMinutes(24).AddSeconds(1); };
+                ef.OnTick();
+                passed += Check(fails, "tick flips to ready and fires the first alert", ef.cfg.Rows[0].Ready && ef.AlertsFired == 1);
+                DateTime remind1 = ef.cfg.Rows[0].NextRemindUtc;
+                passed += Check(fails, "first remind is +120 s", remind1 == t0.AddMinutes(24).AddSeconds(121));
+
+                Clock = delegate { return remind1; };
+                ef.OnTick();
+                passed += Check(fails, "remind fires again and re-arms", ef.AlertsFired == 2 && ef.cfg.Rows[0].NextRemindUtc == remind1.AddSeconds(120));
+
+                Clock = delegate { return remind1.AddSeconds(250); };
+                ef.OnTick();
+                // one more remind fell due (at +120 s); the next sits at +370 s, so the total is 3
+                passed += Check(fails, "remind keeps the 120 s spacing", ef.AlertsFired == 3 && ef.cfg.Rows[0].NextRemindUtc == remind1.AddSeconds(370));
+
+                // once mode
+                Config oc = Config.Parse("[settings]\nremind_every_seconds=0\n");
+                oc.Path = iniPath;
+                OverlayForm of2 = new OverlayForm(oc);
+                of2.Silent = true;
+                Clock = delegate { return t0; };
+                of2.StartRow(0);
+                Clock = delegate { return t0.AddMinutes(30).AddSeconds(1); };
+                of2.OnTick();
+                Clock = delegate { return t0.AddHours(2); };
+                of2.OnTick();
+                passed += Check(fails, "remind 0 alerts once", of2.AlertsFired == 1);
+                int of2count = of2.AlertsFired;
+
+                // remind floor: remind=10 still waits at least 15 s between repeats
+                Config fc = Config.Parse("[settings]\nremind_every_seconds=10\n");
+                fc.Path = iniPath;
+                OverlayForm ff = new OverlayForm(fc);
+                ff.Silent = true;
+                Clock = delegate { return t0; };
+                ff.StartRow(0);
+                Clock = delegate { return t0.AddMinutes(45).AddSeconds(1); };
+                ff.OnTick();
+                DateTime fr = ff.cfg.Rows[0].NextRemindUtc;
+                passed += Check(fails, "remind floor is 15 s", fr == t0.AddMinutes(45).AddSeconds(16));
+                int ffcount = ff.AlertsFired;
+
+                // --- state round-trip ---
+                DateTime t1 = t0.AddMinutes(10);
+                Clock = delegate { return t1; };
+                ef.cfg.Rows[1].Running = true;
+                ef.cfg.Rows[1].EndsUtc = t1.AddMinutes(45);
+                ef.SaveState();
+                Config lc = Config.Parse(Config.DefaultText);
+                lc.Path = iniPath;
+                OverlayForm lf = new OverlayForm(lc);
+                lf.Silent = true;
+                lf.LoadState();
+                passed += Check(fails, "state restores a running freezer", lf.cfg.Rows[1].Running && lf.cfg.Rows[1].EndsUtc == t1.AddMinutes(45));
+                passed += Check(fails, "state restores the ready workbench", lf.cfg.Rows[0].Ready);
+
+                // --- geometry ---
+                passed += Check(fails, "RowAt finds each row", ef.RowAt(new Point(10, PxOf(ef, PAD))) == 0 && ef.RowAt(new Point(10, PxOf(ef, PAD + ROW - 1))) == 0 && ef.RowAt(new Point(10, PxOf(ef, PAD + ROW))) == 1);
+                passed += Check(fails, "RowAt past the last row is -1", ef.RowAt(new Point(10, PxOf(ef, PAD + 3 * ROW))) == -1);
+                string k1 = ef.PaintKey(t0), k2 = ef.PaintKey(t0.AddSeconds(30));
+                passed += Check(fails, "paint key changes as time moves", k1 != k2);
+
+                // --- render sample states to PNGs ---
+                Clock = delegate { return t0; };
+                ef.cfg.Rows[0].Running = false; ef.cfg.Rows[0].Ready = false;
+                ef.cfg.Rows[0].Upgraded = true;
+                ef.cfg.Rows[1].Running = true; ef.cfg.Rows[1].Ready = false; ef.cfg.Rows[1].EndsUtc = t0.AddSeconds(44 * 60 + 30);
+                ef.cfg.Rows[2].Running = false; ef.cfg.Rows[2].Ready = true; ef.cfg.Rows[2].EndsUtc = t0.AddSeconds(-75);
+                ef.blink = true;
+                Shot(System.IO.Path.Combine(outDir, "overlay_mixed.png"), t0);
+
+                ef.cfg.Rows[1].Running = false; ef.cfg.Rows[2].Ready = false;
+                Shot(System.IO.Path.Combine(outDir, "overlay_idle_upgraded.png"), t0);
+
+                ef.cfg.Rows[0].Running = true; ef.cfg.Rows[0].EndsUtc = t0.AddMinutes(24);
+                ef.cfg.Rows[1].Running = true; ef.cfg.Rows[1].EndsUtc = t0.AddMinutes(44);
+                ef.cfg.Rows[2].Running = true; ef.cfg.Rows[2].EndsUtc = t0.AddSeconds(3599);
+                Shot(System.IO.Path.Combine(outDir, "overlay_running.png"), t0);
+
+                logLines.Add("checks passed: " + passed);
+                logLines.Add("alerts fired during engine tests: " + (ef.AlertsFired + of2count + ffcount));
+                logLines.Add("failures: " + fails.Count);
+                foreach (string fl in fails) logLines.Add("FAIL " + fl);
+                File.WriteAllLines(System.IO.Path.Combine(outDir, "selftest.txt"), logLines.ToArray());
+            }
+            finally
+            {
+                Clock = delegate { return DateTime.UtcNow; };
+            }
+
+            Console.WriteLine(fails.Count == 0 ? "SELFTEST OK " + passed : "SELFTEST FAILED " + fails.Count);
+            foreach (string fl in fails) Console.WriteLine("FAIL " + fl);
+            return fails.Count == 0 ? 0 : 1;
+        }
+    }
+
+    static class Program
+    {
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            try { SetProcessDPIAware(); } catch { }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            if (args.Length >= 2 && args[0] == "--selftest")
+            {
+                int rc;
+                using (OverlayForm f = new OverlayForm(Config.Parse(Config.DefaultText)))
+                {
+                    rc = f.SelfTest(args[1]);
+                }
+                Environment.Exit(rc);
+                return;
+            }
+
+            bool isNew;
+            using (Mutex mx = new Mutex(true, "RRTimers_SingleInstance", out isNew))
+            {
+                if (!isNew) return; // already running
+                Application.Run(new OverlayForm(Config.Load(Config.FindPath())));
+            }
+        }
+    }
+}
