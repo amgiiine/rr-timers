@@ -10,6 +10,12 @@ game — just the box.
 | Contrabench | 30 min | **26 min** (toggle) |
 | Freezer | 45 min per load* | — |
 | Meth cook | 60 min | — |
+| Grow table | 60 min | —† |
+| Crate open | 15 min | — |
+| Safe open | 60 min | — |
+| Looty Bay | 35 min | — |
+| Tax batch | 60 min | — |
+| Wipe raid | 7 days | — |
 | Custom | your choice | — |
 
 Add one Freezer row per slot you run — a tier-1 freezer has 4 slots, tier 2 has 6,
@@ -18,9 +24,27 @@ tier 3 has 8 — and each slot gets its own 45-minute countdown.
 *Community wikis claim 30 min per load but flag it unmeasured; play-measured batches ran longer, so the
 default is 45. Time one of your loads (Set remaining makes re-syncing easy) and set Minutes to match.
 
+The six researched rows (added 2026-12-16, from the timers report — every number
+community-verified, the crate's 900-second open timer read straight from game data):
+
+- **Grow table — 60 min** for every rarity, agreed everywhere. †The booster math forks
+  (fan +12% / pump +14% / UV +24%: all three = 40 min by one formula, 30 min by the
+  other, and the only in-game timing says 30), so there is no upgrade toggle — set
+  Minutes to what your own table does (Other… takes 52.8 or 30 or 40).
+- **Crate open — 15 min** for a Collection Crate at the cargo workbench (most cargo is
+  30; the crate is half).
+- **Safe open — 60 min** — safes take an hour where suitcases and crates take 30.
+- **Looty Bay — 35 min** — the city clock is 40 min and the game only warns you in the
+  last 5, so this row chimes when it's time to leave, not when the gear is gone.
+- **Tax batch — 60 min** — the only measurement out there is one player's 59 minutes;
+  recalibrate against your own van.
+- **Wipe raid — 7 days** (10,080 min) — the raid lands 7 days after a server opens
+  (servers are said to close at 6 d 23 h; set 10020 if you want the earlier mark).
+
 **Custom timers:** right-click anywhere → **Add Custom timer** for anything else, then
-right-click the row → **Minutes** to set its length (the INI takes odd values like 17.5
-too). Every row's right-click menu has the same Minutes picker.
+right-click the row → **Minutes** to set its length. Every row's right-click menu has
+the same Minutes picker, **Other…** for any value the list doesn't hold (52.8 for a
+boosted grow table, 10080 for a week), and the INI takes odd values like 17.5 too.
 
 **Re-syncing with the game:** the game keeps its station timers even when this app is
 closed. If a row's countdown drifts from reality, right-click the running row →
@@ -57,8 +81,10 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
   **double-click** restarts.
 - **Right-click a row** — Start/Restart · Stop · **Upgraded (24 min)** (workbench rows)
   · Remove. The upgrade applies at the *next* start, never mid-cycle.
-- **Right-click elsewhere** — Add Workbench / Add Freezer / Add Meth cook · Reset all ·
-  Always on top · Voice alerts · Remind every · Opacity · Edit settings · Reload · Exit.
+- **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Freezer / Add Meth
+  cook · **Add more** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
+  raid) · Add Custom timer · Reset all · Always on top · Voice alerts · Remind every ·
+  Opacity · Edit settings · Reload · Exit.
 - **Drag the box** to wherever you want it (that's on the game's screen or your second
   monitor — it never steals focus from the game either way).
 - **Tray icon** — left-click shows/hides the box, right-click has the same menu.
@@ -84,10 +110,10 @@ always_on_top=on
 upgraded_default=off     ; new workbench rows start upgraded
 
 [timer]
-type=workbench           ; workbench | freezer | meth
+type=workbench           ; workbench | contrabench | freezer | meth | grow | crate | safe | city | tax | wipe | custom
 name=Workbench
 minutes=30               ; base minutes, before the upgrade cut
-upgraded=off             ; workbench rows only: 30 min becomes 24
+upgraded=off             ; workbench/contrabench rows only: 30 becomes 24 (or 26)
 ```
 
 Keep your own notes in `[settings]` — the app rewrites the `[timer]` blocks when you

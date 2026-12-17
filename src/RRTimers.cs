@@ -45,25 +45,52 @@ namespace RRTimers
         public static Color ColorOf(string type)
         {
             if (type == "contrabench") return Color.FromArgb(251, 146, 60);   // #FB923C
+            if (type == "crate") return Color.FromArgb(163, 230, 53);         // #A3E635
             if (type == "custom") return Color.FromArgb(148, 163, 184);       // #94A3B8
             if (type == "freezer") return Color.FromArgb(96, 165, 250);       // #60A5FA
+            if (type == "grow") return Color.FromArgb(167, 139, 250);         // #A78BFA
             if (type == "meth") return Color.FromArgb(248, 113, 113);         // #F87171
+            if (type == "safe") return Color.FromArgb(203, 213, 225);         // #CBD5E1
+            if (type == "tax") return Color.FromArgb(45, 212, 191);           // #2DD4BF
+            if (type == "wipe") return Color.FromArgb(244, 114, 182);         // #F472B6
+            if (type == "city") return Color.FromArgb(250, 204, 21);          // #FACC15
             return Color.FromArgb(74, 222, 128);                              // #4ADE80
         }
 
         public static string DefaultName(string type)
         {
             if (type == "contrabench") return "Contrabench";
+            if (type == "crate") return "Crate open";
             if (type == "custom") return "Custom";
             if (type == "freezer") return "Freezer";
+            if (type == "grow") return "Grow table";
             if (type == "meth") return "Meth cook";
+            if (type == "safe") return "Safe open";
+            if (type == "tax") return "Tax batch";
+            if (type == "wipe") return "Wipe raid";
+            if (type == "city") return "Looty Bay";
             return "Workbench";
         }
 
+        // Defaults for the researched rows (timers-report, 2026-12-16):
+        //   grow 60 - agreed everywhere for every rarity; boosters fork (40 vs 30), so
+        //     there is no upgrade toggle - set Minutes to what your own table does
+        //   crate 15 - the 900-second open timer, in the game's own data
+        //   safe 60 - safes take an hour where most cargo takes 30
+        //   city 35 - the Looty Bay clock is 40 min and only warns in the last 5,
+        //     so this row chimes when it is time to leave, not when the gear is gone
+        //   tax 60 - the only measurement is one player's 59 minutes; recalibrate
+        //   wipe 10080 - the raid lands 7 days after a server opens
         public static double DefaultMinutes(string type)
         {
+            if (type == "crate") return 15;
             if (type == "freezer") return 45;   // community wikis say 30 per load but flag it unmeasured; his own freezer ran past 30
+            if (type == "grow") return 60;
             if (type == "meth") return 60;
+            if (type == "safe") return 60;
+            if (type == "tax") return 60;
+            if (type == "wipe") return 10080;
+            if (type == "city") return 35;
             return 30;
         }
 
@@ -95,7 +122,12 @@ namespace RRTimers
             get
             {
                 string label;
-                if (EffectiveMinutes >= 60 && Math.Abs(EffectiveMinutes % 60) < 0.001)
+                if (EffectiveMinutes >= 1440 && Math.Abs(EffectiveMinutes % 1440) < 0.001)
+                {
+                    int dys = (int)(EffectiveMinutes / 1440);
+                    label = dys == 1 ? "1 day" : dys + " days";
+                }
+                else if (EffectiveMinutes >= 60 && Math.Abs(EffectiveMinutes % 60) < 0.001)
                 {
                     int h = (int)(EffectiveMinutes / 60);
                     label = h == 1 ? "1 hour" : h + " hours";
@@ -133,9 +165,11 @@ opacity=92               ; 30 to 100
 always_on_top=on
 upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 30)
 
-; One [timer] block per row. type= workbench, contrabench, freezer, meth or custom.
+; One [timer] block per row. type= workbench, contrabench, freezer, meth, grow,
+; crate, safe, city, tax, wipe or custom.
 ; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
-; freezer: one row per slot, 30 minutes each (a tier-1 freezer has 4 slots).
+; freezer: one row per slot. The researched defaults: grow 60, crate 15, safe 60,
+; city 35 (leave-before-zero), tax 60, wipe 10080 (the 7-day raid).
 
 [timer]
 type=workbench
@@ -215,7 +249,9 @@ minutes=60
                 if (line[0] == '[')
                 {
                     string sec = line.Trim('[', ']', ' ').ToLowerInvariant();
-                    if (sec == "timer") { cur = new Row(); c.Rows.Add(cur); inSettings = false; }
+                    // zero so a block that never says minutes= (or says junk) gets its
+                    // own type's default below, not the workbench 30 every Row starts with
+                    if (sec == "timer") { cur = new Row(); cur.Minutes = 0; c.Rows.Add(cur); inSettings = false; }
                     else { cur = null; inSettings = (sec == "settings"); }
                     continue;
                 }
@@ -230,13 +266,14 @@ minutes=60
                         if (key == "type")
                         {
                             string tv = val.ToLowerInvariant();
-                            cur.Type = tv == "contrabench" || tv == "custom" || tv == "freezer" || tv == "meth" ? tv : "workbench";
+                            cur.Type = KnownType(tv) ? tv : "workbench";
                         }
                         else if (key == "name" && val.Length > 0) cur.Name = val;
                         else if (key == "minutes")
                         {
                             double m = double.Parse(val, CultureInfo.InvariantCulture);
-                            if (m > 0) cur.Minutes = Math.Min(24.0 * 60, m);
+                            // 31 days covers the 7-day wipe row and everything shorter
+                            if (m > 0) cur.Minutes = Math.Min(31.0 * 1440, m);
                         }
                         else if (key == "upgraded") cur.Upgraded = On(val);
                     }
@@ -266,13 +303,28 @@ minutes=60
             return c;
         }
 
+        // Rows stay grouped: benches, station loops (freezer, meth, grow), cargo
+        // (crate, safe), the world (city, tax, wipe), custom last.
         static int TypeOrder(string type)
         {
             if (type == "contrabench") return 1;
             if (type == "freezer") return 2;
             if (type == "meth") return 3;
-            if (type == "custom") return 4;
+            if (type == "grow") return 4;
+            if (type == "crate") return 5;
+            if (type == "safe") return 6;
+            if (type == "city") return 7;
+            if (type == "tax") return 8;
+            if (type == "wipe") return 9;
+            if (type == "custom") return 10;
             return 0;
+        }
+
+        static bool KnownType(string t)
+        {
+            return t == "workbench" || t == "contrabench" || t == "freezer" || t == "meth"
+                || t == "grow" || t == "crate" || t == "safe" || t == "city" || t == "tax"
+                || t == "wipe" || t == "custom";
         }
 
         public static List<Row> DefaultRows()
@@ -806,6 +858,15 @@ minutes=60
             m.Items.Add("Add Contrabench", null, delegate { AddRow("contrabench"); });
             m.Items.Add("Add Freezer", null, delegate { AddRow("freezer"); });
             m.Items.Add("Add Meth cook", null, delegate { AddRow("meth"); });
+            // the researched rows live one level down so the top menu stays short
+            ToolStripMenuItem more = new ToolStripMenuItem("Add more");
+            more.DropDownItems.Add("Grow table (60 min)", null, delegate { AddRow("grow"); });
+            more.DropDownItems.Add("Crate open (15 min)", null, delegate { AddRow("crate"); });
+            more.DropDownItems.Add("Safe open (60 min)", null, delegate { AddRow("safe"); });
+            more.DropDownItems.Add("Looty Bay (35 min)", null, delegate { AddRow("city"); });
+            more.DropDownItems.Add("Tax batch (60 min)", null, delegate { AddRow("tax"); });
+            more.DropDownItems.Add("Wipe raid (7 days)", null, delegate { AddRow("wipe"); });
+            m.Items.Add(more);
             m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
             m.Items.Add(new ToolStripSeparator());
@@ -932,6 +993,69 @@ minutes=60
             return null;
         }
 
+        // Plain minutes for the "Other..." picker entry: "40", "52.8", "10080".
+        // Decimals allowed; 0, negatives and anything over 31 days are null.
+        public static double? ParseMinutesText(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return null;
+            try
+            {
+                double m = double.Parse(s, CultureInfo.InvariantCulture);
+                if (m <= 0 || m > 31.0 * 1440) return null;
+                return m;
+            }
+            catch { }
+            return null;
+        }
+
+        // Set a row's length to any value the picker list does not hold.
+        void ShowMinutesCustom(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            SetForegroundWindow(Handle);
+            using (Form d = new Form())
+            {
+                d.FormBorderStyle = FormBorderStyle.FixedToolWindow;
+                d.StartPosition = FormStartPosition.Manual;
+                d.Size = new Size(Px(250), Px(120));
+                d.Location = new Point(Location.X + Width / 2 - Px(125), Location.Y + Height + Px(6));
+                d.BackColor = Color.FromArgb(24, 26, 32);
+                d.ForeColor = Color.FromArgb(242, 244, 247);
+                d.Text = "Set minutes";
+                d.ShowInTaskbar = false;
+                d.TopMost = true;
+
+                Label l = new Label { Text = "Minutes for " + r.Name + " (e.g. 40, 52.8, 10080):", AutoSize = true, Location = new Point(Px(10), Px(10)) };
+                TextBox tb = new TextBox { Location = new Point(Px(10), Px(36)), Width = Px(130), Text = r.Minutes.ToString("0.##", CultureInfo.InvariantCulture) };
+                Button ok = new Button { Text = "Set", Location = new Point(Px(155), Px(34)), DialogResult = DialogResult.OK };
+                Button cancel = new Button { Text = "Cancel", Location = new Point(Px(10), Px(70)), DialogResult = DialogResult.Cancel };
+                d.Controls.Add(l);
+                d.Controls.Add(tb);
+                d.Controls.Add(ok);
+                d.Controls.Add(cancel);
+                d.AcceptButton = ok;
+                d.CancelButton = cancel;
+                d.ActiveControl = tb;
+                d.Shown += delegate { tb.Focus(); tb.SelectAll(); };
+                d.Activate();
+
+                if (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    double? m = ParseMinutesText(tb.Text);
+                    if (m != null)
+                    {
+                        r.Minutes = m.Value;
+                        SaveRowsIni();
+                        Flash(r.Name + " set to " + r.DurationLabel + (r.Running ? " (next start)" : ""));
+                        lastPaintKey = "";
+                        Invalidate();
+                    }
+                    else Flash("could not read \"" + tb.Text + "\" - use minutes, up to 31 days");
+                }
+            }
+        }
+
         void BuildMenu(ContextMenuStrip m)
         {
             m.Items.Clear();
@@ -957,7 +1081,7 @@ minutes=60
             }
             // any row's minutes can be changed here; the INI takes odd values like 27.5
             ToolStripMenuItem mins = new ToolStripMenuItem("Minutes: " + ((int)Math.Round(r.Minutes)));
-            int[] minChoices = new int[] { 1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120 };
+            int[] minChoices = new int[] { 1, 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 60, 90, 120 };
             foreach (int n in minChoices)
             {
                 ToolStripMenuItem it = new ToolStripMenuItem(n + " min");
@@ -973,6 +1097,10 @@ minutes=60
                 };
                 mins.DropDown.Items.Add(it);
             }
+            // anything the list does not hold - 52.8 for a boosted grow table, 10080 for a wipe
+            ToolStripMenuItem other = new ToolStripMenuItem("Other\u2026");
+            other.Click += delegate { ShowMinutesCustom(idx); };
+            mins.DropDown.Items.Add(other);
             menuRows.Items.Add(mins);
             menuRows.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem rem = new ToolStripMenuItem("Remove " + r.Name);
@@ -1199,6 +1327,7 @@ minutes=60
 
         public int SelfTest(string outDir)
         {
+            System.IO.Directory.CreateDirectory(outDir);
             List<string> fails = new List<string>();
             List<string> logLines = new List<string>();
             int passed = 0;
@@ -1357,6 +1486,41 @@ minutes=60
                 ef.RemoveRow(1);
                 ef.RemoveRow(3);
                 passed += Check(fails, "rows removed back to three", ef.cfg.Rows.Count == 3);
+
+                // --- the six researched rows ---
+                passed += Check(fails, "grow defaults 60 Grow table", Row.DefaultMinutes("grow") == 60 && Row.DefaultName("grow") == "Grow table");
+                passed += Check(fails, "crate defaults 15 Crate open", Row.DefaultMinutes("crate") == 15 && Row.DefaultName("crate") == "Crate open");
+                passed += Check(fails, "safe defaults 60 Safe open", Row.DefaultMinutes("safe") == 60 && Row.DefaultName("safe") == "Safe open");
+                passed += Check(fails, "city defaults 35 Looty Bay", Row.DefaultMinutes("city") == 35 && Row.DefaultName("city") == "Looty Bay");
+                passed += Check(fails, "tax defaults 60 Tax batch", Row.DefaultMinutes("tax") == 60 && Row.DefaultName("tax") == "Tax batch");
+                passed += Check(fails, "wipe defaults 10080 Wipe raid", Row.DefaultMinutes("wipe") == 10080 && Row.DefaultName("wipe") == "Wipe raid");
+                passed += Check(fails, "researched types have no upgrade toggle",
+                    Row.UpgradeFactor("grow") == 1.0 && Row.UpgradeFactor("crate") == 1.0 && Row.UpgradeFactor("safe") == 1.0 &&
+                    Row.UpgradeFactor("city") == 1.0 && Row.UpgradeFactor("tax") == 1.0 && Row.UpgradeFactor("wipe") == 1.0);
+                Config rt6 = Config.Parse("[timer]\ntype=workbench\n[timer]\ntype=wipe\nminutes=10080\n[timer]\ntype=grow\nminutes=52.8\n[timer]\ntype=city\n");
+                // sorted by group: workbench, grow, city, wipe
+                passed += Check(fails, "wipe 7-day minutes round-trip", rt6.Rows[3].Type == "wipe" && rt6.Rows[3].Minutes == 10080);
+                passed += Check(fails, "odd grow minutes round-trip", rt6.Rows[1].Type == "grow" && rt6.Rows[1].Minutes == 52.8);
+                passed += Check(fails, "city default fills when minutes omitted", rt6.Rows[2].Type == "city" && rt6.Rows[2].Minutes == 35);
+                Config cap6 = Config.Parse("[timer]\ntype=wipe\nminutes=999999\n");
+                passed += Check(fails, "minutes cap at 31 days", cap6.Rows[0].Minutes == 44640);
+                Config ord6 = Config.Parse("[timer]\ntype=custom\n[timer]\ntype=wipe\n[timer]\ntype=meth\n[timer]\ntype=grow\n[timer]\ntype=city\n[timer]\ntype=workbench\n");
+                passed += Check(fails, "researched rows group after meth, custom still last",
+                    ord6.Rows[0].Type == "workbench" && ord6.Rows[1].Type == "meth" && ord6.Rows[2].Type == "grow" &&
+                    ord6.Rows[3].Type == "city" && ord6.Rows[4].Type == "wipe" && ord6.Rows[5].Type == "custom");
+                Row dl1 = new Row(); dl1.Type = "wipe"; dl1.Minutes = 10080;
+                Row dl2 = new Row(); dl2.Type = "tax"; dl2.Minutes = 1440;
+                Row dl3 = new Row(); dl3.Type = "city"; dl3.Minutes = 35;
+                passed += Check(fails, "wipe label says 7 days", dl1.DurationLabel == "7 days");
+                passed += Check(fails, "1440 label says 1 day", dl2.DurationLabel == "1 day");
+                passed += Check(fails, "35 label says 35 minutes", dl3.DurationLabel == "35 minutes");
+                passed += Check(fails, "minutes text plain", OverlayForm.ParseMinutesText("40") == 40);
+                passed += Check(fails, "minutes text decimal", OverlayForm.ParseMinutesText("52.8") == 52.8);
+                passed += Check(fails, "minutes text week", OverlayForm.ParseMinutesText("10080") == 10080);
+                passed += Check(fails, "minutes text junk is null",
+                    OverlayForm.ParseMinutesText("soon") == null && OverlayForm.ParseMinutesText("") == null &&
+                    OverlayForm.ParseMinutesText("0") == null && OverlayForm.ParseMinutesText("-5") == null &&
+                    OverlayForm.ParseMinutesText("999999") == null);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
