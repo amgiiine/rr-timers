@@ -91,6 +91,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
   click stops it, and the one after starts it again — silence → stop → start.
 - **Running row** — a stray single click does nothing (the status line tells you);
   **double-click** restarts.
+- **Meth cook rows** — a tray pops each quarter of the run, and the row shows it
+  between the name and the countdown: `(1x tray ready)` at 45 min left, `(2x)` at
+  30, `(3x)` at 15 — the fourth tray is the cook finishing (the READY chime).
 - **Right-click a row** — Start/Restart · Stop · **Upgraded (24 min)** (workbench rows)
   · Remove. The upgrade applies at the *next* start, never mid-cycle.
 - **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Freezer / Add Meth

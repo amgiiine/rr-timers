@@ -127,6 +127,17 @@ namespace RRTimers
 
         public int TotalSeconds { get { return Math.Max(1, (int)Math.Round(EffectiveMinutes * 60.0)); } }
 
+        // Meth cook: a tray pops each quarter of the run (his tier: one every 15 of
+        // 60 minutes). 0 until the first mark; 3 while the last quarter runs - the
+        // fourth tray IS the cook finishing, which is the READY chime.
+        public static int MethTraysOut(double remainingSeconds, double totalSeconds)
+        {
+            if (totalSeconds <= 0) return 0;
+            double elapsed = totalSeconds - remainingSeconds;
+            int n = (int)Math.Floor(elapsed / (totalSeconds / 4.0));
+            return Math.Max(0, Math.Min(3, n));
+        }
+
         public string DurationLabel
         {
             get
@@ -1312,6 +1323,15 @@ minutes=60
                 RectangleF subRect = new RectangleF(row.X + Px(9), top + Px(22), row.Width - timeW - Px(18), Px(16));
                 RectangleF timeRect = new RectangleF(row.Right - timeW, top, timeW, Px(ROW) - Px(12));
                 using (SolidBrush b = new SolidBrush(nameCol)) g.DrawString(r.Name.ToUpperInvariant(), fName, b, nameRect, left);
+                // a meth cook pops a tray each quarter of the run - show it between
+                // the name and the countdown, e.g. METH COOK ... (2x tray ready) 31:07
+                if (r.Type == "meth" && r.Running)
+                {
+                    int trays = Row.MethTraysOut((r.EndsUtc - now).TotalSeconds, r.TotalSeconds);
+                    if (trays > 0)
+                        using (SolidBrush b = new SolidBrush(col))
+                            g.DrawString("(" + trays + "x tray ready)", fSub, b, nameRect, right);
+                }
                 using (SolidBrush b = new SolidBrush(subCol)) g.DrawString(sub, fSub, b, subRect, left);
                 using (SolidBrush b = new SolidBrush(timeCol)) g.DrawString(timeText, fTime, b, timeRect, right);
                 if (hot && !r.Ready)
@@ -1598,6 +1618,13 @@ minutes=60
                 Clock = delegate { return t0.AddMinutes(24).AddSeconds(211); };   // so the restart's new end differs
                 cf.ClickRow(0, 2);
                 passed += Check(fails, "double-click restarts a running row", cf.cfg.Rows[0].Running && cf.cfg.Rows[0].EndsUtc == cfEnd.AddSeconds(10));
+
+                // --- meth tray milestones: one per quarter of the run ---
+                passed += Check(fails, "no trays at the start", Row.MethTraysOut(3600, 3600) == 0 && Row.MethTraysOut(3599, 3600) == 0);
+                passed += Check(fails, "first tray at 45 min left", Row.MethTraysOut(2700, 3600) == 1 && Row.MethTraysOut(2701, 3600) == 0);
+                passed += Check(fails, "second tray at 30 min left", Row.MethTraysOut(1800, 3600) == 2);
+                passed += Check(fails, "third tray at 15 min left", Row.MethTraysOut(900, 3600) == 3);
+                passed += Check(fails, "the fourth tray is the READY chime, not a tag", Row.MethTraysOut(0, 3600) == 3);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
