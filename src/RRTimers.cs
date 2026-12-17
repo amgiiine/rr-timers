@@ -131,15 +131,22 @@ namespace RRTimers
 
         public int TotalSeconds { get { return Math.Max(1, (int)Math.Round(EffectiveMinutes * 60.0)); } }
 
-        // Meth cook: a tray pops each quarter of the run (a 60-min cook: one
-        // every 15 minutes). 0 until the first mark; 3 while the last quarter runs -
-        // the fourth tray IS the cook finishing, which is the READY chime.
+        // Meth cook: trays pop on the reactor's own tick. Game data per tier:
+        // t1 = 4 ticks x 900 s (60 min), t2 = 6 x 530 s (53 min), t3 = 8 x 337 s
+        // (44:56). The last tray IS the cook finishing - the READY chime - so the
+        // tag tops out one below the tick count. Any other length falls back to
+        // quarters of the run.
         public static int MethTraysOut(double remainingSeconds, double totalSeconds)
         {
             if (totalSeconds <= 0) return 0;
+            double tick, maxOut;
+            if (Math.Abs(totalSeconds - 3600) < 90) { tick = 900; maxOut = 3; }
+            else if (Math.Abs(totalSeconds - 3180) < 90) { tick = 530; maxOut = 5; }
+            else if (Math.Abs(totalSeconds - 2696) < 90) { tick = 337; maxOut = 7; }
+            else { tick = totalSeconds / 4.0; maxOut = 3; }
             double elapsed = totalSeconds - remainingSeconds;
-            int n = (int)Math.Floor(elapsed / (totalSeconds / 4.0));
-            return Math.Max(0, Math.Min(3, n));
+            int n = (int)Math.Floor(elapsed / tick);
+            return (int)Math.Max(0, Math.Min(maxOut, n));
         }
 
         public string DurationLabel
@@ -1354,6 +1361,29 @@ minutes=60
                 up.Click += delegate { ToggleUpgraded(idx); };
                 menuRows.Items.Add(up);
             }
+            // meth rows: the speedup is the reactor tier, so it gets its own picker
+            if (r.Type == "meth")
+            {
+                ToolStripMenuItem tier = new ToolStripMenuItem("Reactor tier");
+                double[] tierMin = new double[] { 60.0, 53.0, 2696.0 / 60.0 };
+                string[] tierLbl = new string[] { "1 \u00b7 60 min, tray every 15:00", "2 \u00b7 53 min, tray every 8:50", "3 \u00b7 44:56, tray every 5:37" };
+                for (int t = 0; t < tierMin.Length; t++)
+                {
+                    ToolStripMenuItem it = new ToolStripMenuItem(tierLbl[t]);
+                    it.Checked = Math.Abs(r.Minutes - tierMin[t]) < 0.5;
+                    int val = t;
+                    it.Click += delegate
+                    {
+                        r.Minutes = tierMin[val];
+                        SaveRowsIni();
+                        Flash(r.Name + " set to tier " + (val + 1) + " (" + tierLbl[val].Split('\u00b7')[1].Trim() + ")" + (r.Running ? " (next start)" : ""));
+                        lastPaintKey = "";
+                        Invalidate();
+                    };
+                    tier.DropDown.Items.Add(it);
+                }
+                menuRows.Items.Add(tier);
+            }
             // any row's minutes can be changed here; the INI takes odd values like 27.5
             ToolStripMenuItem mins = new ToolStripMenuItem("Minutes: " + ((int)Math.Round(r.Minutes)));
             int[] minChoices = new int[] { 1, 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 60, 90, 120 };
@@ -1876,6 +1906,11 @@ minutes=60
                 passed += Check(fails, "second tray at 30 min left", Row.MethTraysOut(1800, 3600) == 2);
                 passed += Check(fails, "third tray at 15 min left", Row.MethTraysOut(900, 3600) == 3);
                 passed += Check(fails, "the fourth tray is the READY chime, not a tag", Row.MethTraysOut(0, 3600) == 3);
+                // tier 2: 6 ticks x 530 s = 3180 s; tier 3: 8 x 337 s = 2696 s
+                passed += Check(fails, "tier 2 tray at each 8:50 mark", Row.MethTraysOut(3180 - 530, 3180) == 1 && Row.MethTraysOut(3180 - 2 * 530, 3180) == 2);
+                passed += Check(fails, "tier 2 tops out at 5 tags", Row.MethTraysOut(3180 - 6 * 530, 3180) == 5 && Row.MethTraysOut(0, 3180) == 5);
+                passed += Check(fails, "tier 3 tray at each 5:37 mark", Row.MethTraysOut(2696 - 337, 2696) == 1 && Row.MethTraysOut(2696 - 5 * 337, 2696) == 5);
+                passed += Check(fails, "tier 3 tops out at 7 tags", Row.MethTraysOut(0, 2696) == 7);
 
                 // --- day-scale countdowns read as days, and parse back ---
                 passed += Check(fails, "wipe countdown reads 6d 23h", OverlayForm.Fmt(6 * 86400.0 + 23 * 3600.0 + 59 * 60.0 + 51.0) == "6d 23h");

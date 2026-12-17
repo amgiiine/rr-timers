@@ -47,12 +47,33 @@ community-verified, the crate's 900-second open timer read straight from game da
 - **Crate open — 15 min** for a Collection Crate at the cargo workbench (most cargo is
   30; the crate is half).
 - **Safe open — 60 min** — safes take an hour where suitcases and crates take 30.
-- **Looty Bay — 35 min** — the city clock is 40 min and the game only warns you in the
+- **Looty Bay — 35 min** — the city clock is 40 min and the game only warns in the
   last 5, so this row chimes when it's time to leave, not when the gear is gone.
 - **Tax batch — 60 min** — the only measurement out there is one player's 59 minutes;
   recalibrate against your own van.
 - **Wipe raid — 7 days** (10,080 min) — the raid lands 7 days after a server opens
   (servers are said to close at 6 d 23 h; set 10020 if you want the earlier mark).
+
+**The speedup items** (researched 2026-12-17 from the game's own balance tables).
+Stacking is subtractive — `time × (1 − sum of bonuses)` — confirmed by four
+independent points (both measured grow timings, and the play-observed 30→24 and
+30→26 below):
+
+- **Cargo open workbench** (workbench / crate / safe rows): Locksmith Tools +20%,
+  Cargo Saw +20%, Plasma Cargo Cutter +25% — three separate slots, so a bench can
+  hold all three. One 0.2 tool: 30 → **24** (the app's Upgraded toggle). All three:
+  30 → ~10:30, safe 60 → ~21, crate 15 → ~5:15 (model; set Minutes → Other…).
+- **Contraband Workbench**: Label Printer, two grades — +15% (30 → **25.5**, the
+  app's 26) and +25% (30 → **22.5**).
+- **Freezer**: Evaporator +11.7% and Refrigerant +13% — both → 45 (the toggle).
+- **Meth cook**: the reactor's mod slots (engine / thermometer / converter) improve
+  *quality odds*, not speed — the only speedup is the reactor tier, and meth rows
+  have a **Reactor tier** picker: tier 1 = 60 min (4 trays, one per 15:00), tier 2
+  = 53 min (6 per 8:50), tier 3 = 44:56 (8 per 5:37) — game data, exact to the
+  second (the community's "3600/3180/2696 per reagent" were these totals mislabeled).
+- **Looty Bay, tax, wipe**: no speedups exist — the city clock config has no
+  modifier fields, settlement buildings change income not interval, and the raid
+  is the server's lifecycle.
 
 **Custom timers:** right-click anywhere → **Add Custom timer** for anything else, then
 right-click the row → **Minutes** to set its length. Every row's right-click menu has

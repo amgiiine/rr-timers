@@ -21,7 +21,7 @@ measured in game (details in the README's provenance notes).
 | Workbench | 30 min | **24 min** | the upgrade toggle is per row |
 | Contrabench | 30 min | **26 min** | |
 | Freezer | 60 min | **45 min** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
-| Meth cook | 60 min | — | shows each tray: `(1x tray ready)` at 45 min left, 2x at 30, 3x at 15 |
+| Meth cook | 60 min | **tier picker** | a tray pops each tick; right-click → Reactor tier: t2 = 53 min (tray/8:50), t3 = 44:56 (tray/5:37) |
 | Grow table | 60 min | — | boosters change it — set Minutes to what your table does |
 | Crate open | 15 min | — | Collection Crate at the cargo workbench |
 | Safe open | 60 min | — | safes take an hour where most cargo takes 30 |
