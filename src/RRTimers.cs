@@ -62,8 +62,9 @@ namespace RRTimers
 
         public static double DefaultMinutes(string type)
         {
+            if (type == "freezer") return 45;   // community wikis say 30 per load but flag it unmeasured; his own freezer ran past 30
             if (type == "meth") return 60;
-            return 30;   // freezer minutes are per load
+            return 30;
         }
 
         // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26.
@@ -145,7 +146,7 @@ upgraded=off
 [timer]
 type=freezer
 name=Freezer
-minutes=30
+minutes=45
 
 [timer]
 type=meth
@@ -1207,7 +1208,7 @@ minutes=60
             Config d = Config.Parse("");
             passed += Check(fails, "empty text gives 3 rows", d.Rows.Count == 3);
             passed += Check(fails, "row 1 workbench 30", d.Rows[0].Type == "workbench" && d.Rows[0].Minutes == 30 && d.Rows[0].Name == "Workbench");
-            passed += Check(fails, "row 2 freezer 30", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 30 && d.Rows[1].Name == "Freezer");
+            passed += Check(fails, "row 2 freezer 45", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 45 && d.Rows[1].Name == "Freezer");
             passed += Check(fails, "row 3 meth 60", d.Rows[2].Type == "meth" && d.Rows[2].Minutes == 60 && d.Rows[2].Name == "Meth cook");
             passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost && !d.UpgradedDefault);
 

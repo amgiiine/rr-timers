@@ -8,12 +8,15 @@ game — just the box.
 |---|---|---|
 | Workbench | 30 min | **24 min** (toggle) |
 | Contrabench | 30 min | **26 min** (toggle) |
-| Freezer | 30 min per load | — |
+| Freezer | 45 min per load* | — |
 | Meth cook | 60 min | — |
 | Custom | your choice | — |
 
 Add one Freezer row per slot you run — a tier-1 freezer has 4 slots, tier 2 has 6,
-tier 3 has 8 — and each slot gets its own 30-minute countdown.
+tier 3 has 8 — and each slot gets its own 45-minute countdown.
+
+*Community wikis claim 30 min per load but flag it unmeasured; play-measured batches ran longer, so the
+default is 45. Time one of your loads (Set remaining makes re-syncing easy) and set Minutes to match.
 
 **Custom timers:** right-click anywhere → **Add Custom timer** for anything else, then
 right-click the row → **Minutes** to set its length (the INI takes odd values like 17.5
