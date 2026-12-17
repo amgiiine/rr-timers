@@ -11,6 +11,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -243,8 +244,9 @@ minutes=60
                 if (r.Minutes <= 0) r.Minutes = Row.DefaultMinutes(r.Type);
             }
             // keep the groups together: workbenches first, then freezers, then meths.
-            // Stable, so rows of one kind keep the order they were added in.
-            c.Rows.Sort(delegate(Row a, Row b) { return TypeOrder(a.Type).CompareTo(TypeOrder(b.Type)); });
+            // OrderBy is stable by contract; List.Sort is NOT on .NET Framework and
+            // shuffles rows of one kind (caught on Windows, invisible under mono).
+            c.Rows = c.Rows.OrderBy(r => TypeOrder(r.Type)).ToList();
             if (c.Rows.Count == 0) c.Rows.AddRange(DefaultRows());
             return c;
         }
