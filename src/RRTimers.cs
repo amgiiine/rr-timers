@@ -38,16 +38,76 @@ namespace RRTimers
         public string Type = "workbench";   // workbench | contrabench | freezer | meth | custom
         public string Name = "";            // filled from the type when an INI block omits name=
         public double Minutes = 30;
-        public bool Upgraded;
         public bool Running;
         public bool Ready;
+        // the in-game speedup items installed on this station (ids from ModsFor);
+        // empty = bare station
+        public List<string> Mods = new List<string>();
+        // legacy `upgraded=on` from older configs, applied in Config.Parse's cleanup
+        public bool LegacyUpgraded;
         // set by the first click on a fired row: the alarm stops repeating but the
         // row stays READY (the tray is still done and waiting to be collected)
         public bool Silenced;
         public DateTime EndsUtc;
         public DateTime NextRemindUtc = DateTime.MaxValue;
 
-        public const double UpgradeCut = 0.8;   // 30 min -> 24 min
+        // One in-game speedup item that fits a station type. Bonuses are straight
+        // from the game's balance tables; stacking is subtractive (time x (1 - sum)),
+        // settled by four independent calibration points (see README).
+        public class ModDef
+        {
+            public string Id, Name, Short, Group;
+            public double Bonus;
+        }
+
+        // The cargo-open tools fit every open timer (workbench, crate, safe); the
+        // printer grades share one slot, so they are exclusive (same Group).
+        public static ModDef[] ModsFor(string type)
+        {
+            if (type == "workbench" || type == "crate" || type == "safe")
+                return new ModDef[]
+                {
+                    new ModDef { Id = "locksmith",  Name = "Locksmith Tools +20%",     Short = "Locksmith",   Bonus = 0.20 },
+                    new ModDef { Id = "saw",        Name = "Cargo Saw +20%",            Short = "Saw",         Bonus = 0.20 },
+                    new ModDef { Id = "plasma",     Name = "Plasma Cutter +25%",        Short = "Plasma",      Bonus = 0.25 }
+                };
+            if (type == "contrabench")
+                return new ModDef[]
+                {
+                    new ModDef { Id = "printer15", Name = "Label Printer +15%",        Short = "Printer 15%", Bonus = 0.15, Group = "printer" },
+                    new ModDef { Id = "printer25", Name = "Label Printer +25%",        Short = "Printer 25%", Bonus = 0.25, Group = "printer" }
+                };
+            if (type == "freezer")
+                return new ModDef[]
+                {
+                    new ModDef { Id = "evaporator",  Name = "Evaporator +11.7%",        Short = "Evaporator",  Bonus = 0.117 },
+                    new ModDef { Id = "refrigerant", Name = "Quality Refrigerant +13%", Short = "Refrigerant", Bonus = 0.13 }
+                };
+            if (type == "grow")
+                return new ModDef[]
+                {
+                    new ModDef { Id = "fan", Name = "Fan +12%",      Short = "Fan",  Bonus = 0.12 },
+                    new ModDef { Id = "pump", Name = "Water Pump +14%", Short = "Pump", Bonus = 0.14 },
+                    new ModDef { Id = "uv",  Name = "UV Lamp +24%", Short = "UV",   Bonus = 0.24 }
+                };
+            return new ModDef[0];
+        }
+
+        public double BonusSum()
+        {
+            double b = 0;
+            foreach (ModDef m in ModsFor(Type))
+                if (Mods.Contains(m.Id)) b += m.Bonus;
+            return b;
+        }
+
+        public string ModSummary()
+        {
+            List<string> names = new List<string>();
+            foreach (ModDef m in ModsFor(Type))
+                if (Mods.Contains(m.Id)) names.Add(m.Short);
+            return string.Join(", ", names.ToArray());
+        }
 
         public static Color ColorOf(string type)
         {
@@ -105,26 +165,17 @@ namespace RRTimers
             return 30;
         }
 
-        // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26,
-        // freezer 60 -> 45 (evaporator +11.7% and refrigerant +13%, subtractive -
-        // the model that matched both measured grow-table timings exactly).
-        // Types without an upgrade come back as 1.0, so Upgraded has no effect on them.
-        public static double UpgradeFactor(string type)
-        {
-            if (type == "workbench") return UpgradeCut;
-            if (type == "contrabench") return 26.0 / 30.0;
-            if (type == "freezer") return 45.0 / 60.0;
-            return 1.0;
-        }
+        // (the old single Upgraded flag is gone - mods replaced it; configs with
+        //  `upgraded=on` are translated in Config.Parse)
 
-        // The upgrade applies at the next start, so a running timer is never cut short mid-cycle.
+        // Mods apply at the next start, so a running timer is never cut short mid-cycle.
+        // Stacking is subtractive: time x (1 - sum of bonuses).
         public double EffectiveMinutes
         {
             get
             {
-                double f = UpgradeFactor(Type);
-                if (Upgraded && f < 1.0)
-                    return Math.Max(1, Math.Round(Minutes * f));
+                double b = BonusSum();
+                if (b > 0 && b < 0.95) return Math.Max(1, Math.Round(Minutes * (1.0 - b)));
                 return Minutes;
             }
         }
@@ -166,7 +217,7 @@ namespace RRTimers
                 }
                 else if (EffectiveMinutes < 1) label = TotalSeconds + " seconds";
                 else label = EffectiveMinutes.ToString("0.##", CultureInfo.InvariantCulture) + " minutes";
-                if (Upgraded && (Type == "workbench" || Type == "contrabench" || Type == "freezer")) label += " \u00b7 upgraded";
+                if (Mods.Count > 0) label += " \u00b7 " + ModSummary();
                 return label;
             }
         }
@@ -179,7 +230,6 @@ namespace RRTimers
         public int RemindSeconds = 120;
         public int Opacity = 92;
         public bool TopMost = true;
-        public bool UpgradedDefault;
         public string ServerRegion = "na";
         public string ServerType = "veterans";
         public string ServerId = "";
@@ -198,13 +248,15 @@ voice=on                 ; say ""Workbench is ready"" out loud when a timer fini
 remind_every_seconds=120 ; repeat the alert while a timer sits finished. 0 = alert once
 opacity=92               ; 30 to 100
 always_on_top=on
-upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 30)
 
 ; One [timer] block per row. type= workbench, contrabench, freezer, meth, grow,
 ; crate, safe, city, tax, wipe or custom.
-; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
-; freezer: one row per slot, 60 minutes (game data: 10 points x 6-min tick);
-; upgraded (evaporator + refrigerant) = 45.
+; mods= lists the speedup items installed on that station (subtractive stacking):
+;   workbench/crate/safe: locksmith, saw, plasma (+20/20/25%)
+;   contrabench: printer15 or printer25 (+15/25%, one slot)
+;   freezer: evaporator, refrigerant (+11.7/13%)
+;   grow: fan, pump, uv (+12/14/24%)
+; freezer: one row per slot, 60 minutes (game data: 10 points x 6-min tick).
 ; The researched defaults: grow 60, crate 15, safe 60, city 35 (leave-before-zero),
 ; tax 60, wipe 10080 (the 7-day raid).
 
@@ -212,12 +264,12 @@ upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 
 type=workbench
 name=Workbench
 minutes=30
-upgraded=off
+mods=locksmith
 
 [timer]
 type=freezer
 name=Freezer
-minutes=45
+minutes=60
 
 [timer]
 type=meth
@@ -312,7 +364,15 @@ minutes=60
                             // 31 days covers the 7-day wipe row and everything shorter
                             if (m > 0) cur.Minutes = Math.Min(31.0 * 1440, m);
                         }
-                        else if (key == "upgraded") cur.Upgraded = On(val);
+                        else if (key == "upgraded") cur.LegacyUpgraded = On(val);
+                        else if (key == "mods")
+                        {
+                            foreach (string mid in val.Split(','))
+                            {
+                                string id = mid.Trim().ToLowerInvariant();
+                                if (id.Length > 0 && !cur.Mods.Contains(id)) cur.Mods.Add(id);
+                            }
+                        }
                     }
                     else if (inSettings)
                     {
@@ -321,7 +381,6 @@ minutes=60
                         else if (key == "remind_every_seconds") c.RemindSeconds = Math.Max(0, int.Parse(val));
                         else if (key == "opacity") c.Opacity = Math.Min(100, Math.Max(30, int.Parse(val)));
                         else if (key == "always_on_top") c.TopMost = On(val);
-                        else if (key == "upgraded_default") c.UpgradedDefault = On(val);
                         else if (key == "server_region" && val.Length > 0) c.ServerRegion = val.ToLowerInvariant();
                         else if (key == "server_type" && val.Length > 0) c.ServerType = val.ToLowerInvariant();
                         else if (key == "server_id") c.ServerId = val.Trim();
@@ -334,6 +393,33 @@ minutes=60
             {
                 if (String.IsNullOrEmpty(r.Name)) r.Name = Row.DefaultName(r.Type);
                 if (r.Minutes <= 0) r.Minutes = Row.DefaultMinutes(r.Type);
+                // mods must belong to this station type, no duplicates, and one per
+                // slot group (first listed wins)
+                List<string> ok = new List<string>();
+                foreach (Row.ModDef m in Row.ModsFor(r.Type))
+                {
+                    if (!r.Mods.Contains(m.Id)) continue;
+                    if (m.Group != null && ok.Count > 0)
+                    {
+                        bool groupTaken = false;
+                        foreach (string have in ok)
+                            foreach (Row.ModDef o in Row.ModsFor(r.Type))
+                                if (o.Id == have && o.Group == m.Group) groupTaken = true;
+                        if (groupTaken) continue;
+                    }
+                    ok.Add(m.Id);
+                }
+                r.Mods = ok;
+                // `upgraded=on` from older configs maps to that type's classic loadout:
+                // workbench = one 20% tool (24 min), contrabench = basic printer (26),
+                // freezer = both modules (45)
+                if (r.LegacyUpgraded && r.Mods.Count == 0)
+                {
+                    if (r.Type == "workbench") r.Mods.Add("locksmith");
+                    else if (r.Type == "contrabench") r.Mods.Add("printer15");
+                    else if (r.Type == "freezer") { r.Mods.Add("evaporator"); r.Mods.Add("refrigerant"); }
+                }
+                r.LegacyUpgraded = false;
             }
             // keep the groups together: workbenches first, then freezers, then meths.
             // OrderBy is stable by contract; List.Sort is NOT on .NET Framework and
@@ -391,7 +477,6 @@ minutes=60
             sb.AppendLine("remind_every_seconds=" + RemindSeconds + " ; repeat the alert while a timer sits finished. 0 = alert once");
             sb.AppendLine("opacity=" + Opacity + "               ; 30 to 100");
             sb.AppendLine("always_on_top=" + (TopMost ? "on" : "off"));
-            sb.AppendLine("upgraded_default=" + (UpgradedDefault ? "on" : "off") + "     ; new workbench rows start upgraded");
             sb.AppendLine("server_region=" + ServerRegion + "            ; Server wipe dialog: na or eu");
             sb.AppendLine("server_type=" + ServerType + "   ; veterans or first-timers");
             sb.AppendLine("server_id=" + ServerId + "               ; your server's 4 digits");
@@ -402,7 +487,7 @@ minutes=60
                 sb.AppendLine("type=" + r.Type);
                 sb.AppendLine("name=" + r.Name);
                 sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
-                if (r.Type == "workbench" || r.Type == "contrabench" || r.Type == "freezer") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
+                if (r.Mods.Count > 0) sb.AppendLine("mods=" + string.Join(",", r.Mods.ToArray()));
                 sb.AppendLine();
             }
             return sb.ToString();
@@ -413,7 +498,8 @@ minutes=60
         static string[] OwnedSettingKeys = new string[]
         {
             "volume", "voice", "remind_every_seconds", "opacity", "always_on_top",
-            "upgraded_default", "server_region", "server_type", "server_id"
+            "upgraded_default",   // retired; owned so it is dropped from old files, not preserved as junk
+            "server_region", "server_type", "server_id"
         };
 
         List<string> UnknownSettingLines()
@@ -915,7 +1001,7 @@ minutes=60
             int same = 1;
             foreach (Row o in cfg.Rows) if (o.Type == type) same++;
             if (same > 1) r.Name = r.Name + " " + same;
-            r.Upgraded = type == "workbench" && cfg.UpgradedDefault;
+            r.Mods = new List<string>();   // new rows start bare - tick your mods
             // a new row joins its own group, right after the last row of that kind
             int at = 0;
             for (int i = 0; i < cfg.Rows.Count; i++)
@@ -936,22 +1022,34 @@ minutes=60
             Flash(name + " removed");
         }
 
-        void ToggleUpgraded(int idx)
+        void ToggleMod(int idx, string modId)
         {
             Row r = cfg.Rows[idx];
-            if (Row.UpgradeFactor(r.Type) >= 1.0) return;   // this type has no upgrade
-            r.Upgraded = !r.Upgraded;
-            SaveRowsIni();
-            Flash(r.Name + " set to " + r.DurationLabel);
-            lastPaintKey = "";
-            Invalidate();
+            foreach (Row.ModDef m in Row.ModsFor(r.Type))
+            {
+                if (m.Id != modId) continue;
+                if (r.Mods.Remove(modId)) { /* off */ }
+                else
+                {
+                    // one item per physical slot: same-group items replace each other
+                    if (m.Group != null)
+                        foreach (Row.ModDef o in Row.ModsFor(r.Type))
+                            if (o.Group == m.Group) r.Mods.Remove(o.Id);
+                    r.Mods.Add(modId);
+                }
+                SaveRowsIni();
+                Flash(r.Name + " set to " + r.DurationLabel + (r.Running ? " (next start)" : ""));
+                lastPaintKey = "";
+                Invalidate();
+                return;
+            }
         }
 
         void ResetAll()
         {
             Config n = new Config();
             n.Voice = cfg.Voice; n.Volume = cfg.Volume; n.RemindSeconds = cfg.RemindSeconds;
-            n.Opacity = cfg.Opacity; n.TopMost = cfg.TopMost; n.UpgradedDefault = cfg.UpgradedDefault;
+            n.Opacity = cfg.Opacity; n.TopMost = cfg.TopMost;
             n.Path = cfg.Path;
             cfg = n;
             SaveRowsIni();
@@ -1354,12 +1452,21 @@ minutes=60
                 menuRows.Items.Add("Stop " + r.Name, null, delegate { StopRow(idx); });
             if (r.Running)
                 menuRows.Items.Add("Set remaining\u2026 (" + Fmt((r.EndsUtc - Clock()).TotalSeconds) + " left)", null, delegate { ShowSetRemaining(idx); });
-            if (Row.UpgradeFactor(r.Type) < 1.0)
+            // the station's mod slots - check what you have installed, the row's
+            // time follows (applies at the next start)
+            Row.ModDef[] rowMods = Row.ModsFor(r.Type);
+            if (rowMods.Length > 0)
             {
-                ToolStripMenuItem up = new ToolStripMenuItem("Upgraded (" + ((int)Math.Round(r.Minutes * Row.UpgradeFactor(r.Type))) + " min)");
-                up.Checked = r.Upgraded;
-                up.Click += delegate { ToggleUpgraded(idx); };
-                menuRows.Items.Add(up);
+                ToolStripMenuItem ms = new ToolStripMenuItem("Mods");
+                foreach (Row.ModDef m in rowMods)
+                {
+                    ToolStripMenuItem it = new ToolStripMenuItem(m.Name);
+                    it.Checked = r.Mods.Contains(m.Id);
+                    string modId = m.Id;
+                    it.Click += delegate { ToggleMod(idx, modId); };
+                    ms.DropDown.Items.Add(it);
+                }
+                menuRows.Items.Add(ms);
             }
             // meth rows: the speedup is the reactor tier, so it gets its own picker
             if (r.Type == "meth")
@@ -1682,15 +1789,14 @@ minutes=60
             passed += Check(fails, "row 1 workbench 30", d.Rows[0].Type == "workbench" && d.Rows[0].Minutes == 30 && d.Rows[0].Name == "Workbench");
             passed += Check(fails, "row 2 freezer 60", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 60 && d.Rows[1].Name == "Freezer");
             passed += Check(fails, "row 3 meth 60", d.Rows[2].Type == "meth" && d.Rows[2].Minutes == 60 && d.Rows[2].Name == "Meth cook");
-            passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost && !d.UpgradedDefault);
+            passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost);
 
             // --- config: full round-trip through BuildIni ---
-            d.Rows[0].Upgraded = true;
-            d.UpgradedDefault = true;
+            d.Rows[0].Mods.Add("locksmith");
             d.RemindSeconds = 0;
             Config rt = Config.Parse(d.BuildIni());
-            passed += Check(fails, "round-trip rows", rt.Rows.Count == 3 && rt.Rows[0].Upgraded && !rt.Rows[1].Upgraded && rt.Rows[2].Minutes == 60);
-            passed += Check(fails, "round-trip settings", rt.UpgradedDefault && rt.RemindSeconds == 0 && rt.Opacity == 92);
+            passed += Check(fails, "round-trip rows", rt.Rows.Count == 3 && rt.Rows[0].Mods.Contains("locksmith") && rt.Rows[1].Mods.Count == 0 && rt.Rows[2].Minutes == 60);
+            passed += Check(fails, "round-trip settings", rt.RemindSeconds == 0 && rt.Opacity == 92);
 
             // --- config: junk never throws, falls back sanely ---
             Config junk = Config.Parse("[settings]\nvolume=abc\nopacity=5000\nremind_every_seconds=-5\n[timer]\ntype=sandwich\nminutes=xyz\nname=\n[timer]\n\n");
@@ -1701,19 +1807,37 @@ minutes=60
             passed += Check(fails, "bad minutes fall back to type default", junk.Rows[0].Minutes == 30 && junk.Rows[0].Name == "Workbench");
             passed += Check(fails, "typeless timer block gets defaults", junk.Rows[1].Type == "workbench" && junk.Rows[1].Minutes == 30);
 
-            // --- upgrade math ---
+            // --- mod math (subtractive: time x (1 - sum)) ---
             Row w = new Row();
             passed += Check(fails, "workbench base 30", w.EffectiveMinutes == 30 && w.TotalSeconds == 1800);
-            w.Upgraded = true;
-            passed += Check(fails, "workbench upgraded 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
-            Row fzOld = new Row(); fzOld.Type = "freezer"; fzOld.Minutes = 45; fzOld.Upgraded = true;
-            passed += Check(fails, "freezer at 45 upgraded runs 34", fzOld.EffectiveMinutes == 34);
+            w.Mods.Add("locksmith");
+            passed += Check(fails, "locksmith alone = the classic 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
+            w.Mods.Add("saw");
+            passed += Check(fails, "two 20% tools = 18", w.EffectiveMinutes == 18);
+            w.Mods.Add("plasma");
+            passed += Check(fails, "full tool kit = 10", w.EffectiveMinutes == 10);
+            Row fzOld = new Row(); fzOld.Type = "freezer"; fzOld.Minutes = 45; fzOld.Mods.Add("evaporator"); fzOld.Mods.Add("refrigerant");
+            passed += Check(fails, "freezer at 45 modded runs 34", fzOld.EffectiveMinutes == 34);
+            Row grw = new Row(); grw.Type = "grow"; grw.Minutes = 60; grw.Mods.Add("fan"); grw.Mods.Add("pump"); grw.Mods.Add("uv");
+            passed += Check(fails, "grow all three boosters = 30 (measured)", grw.EffectiveMinutes == 30);
+            Row cb2 = new Row(); cb2.Type = "contrabench"; cb2.Minutes = 30; cb2.Mods.Add("printer15");
+            passed += Check(fails, "basic printer = the classic 26", cb2.EffectiveMinutes == 26);
+            Row sf2 = new Row(); sf2.Type = "safe"; sf2.Minutes = 60; sf2.Mods.Add("locksmith"); sf2.Mods.Add("saw"); sf2.Mods.Add("plasma");
+            passed += Check(fails, "tooled safe = 21", sf2.EffectiveMinutes == 21);
 
-            // --- custom rows: any duration, grouped last, no upgrade ---
+            // --- mods parse: valid ids only, one per slot group, legacy upgraded= maps ---
+            Config mp = Config.Parse("[timer]\ntype=workbench\nmods=locksmith, bogus, locksmith\n[timer]\ntype=contrabench\nmods=printer15,printer25\n[timer]\ntype=freezer\nupgraded=on\n[timer]\ntype=workbench\nupgraded=on\n");
+            // sorted by group: workbench(junk-mods), workbench(legacy), contrabench, freezer
+            passed += Check(fails, "mod junk and duplicates filtered", mp.Rows[0].Mods.Count == 1 && mp.Rows[0].Mods[0] == "locksmith");
+            passed += Check(fails, "legacy upgraded=on workbench = locksmith", mp.Rows[1].Mods.Count == 1 && mp.Rows[1].EffectiveMinutes == 24);
+            passed += Check(fails, "printer grades are exclusive (first wins)", mp.Rows[2].Mods.Count == 1 && mp.Rows[2].Mods[0] == "printer15");
+            passed += Check(fails, "legacy upgraded=on freezer = both modules", mp.Rows[3].Mods.Count == 2 && mp.Rows[3].EffectiveMinutes == 45);
+            passed += Check(fails, "mod list round-trips", Config.Parse(mp.BuildIni()).Rows[2].Mods.Contains("printer15"));
+
+            // --- custom rows: any duration, grouped last, no mods ---
             Config cu = Config.Parse("[timer]\ntype=custom\nminutes=17\n");
             passed += Check(fails, "custom row parses with its minutes", cu.Rows[0].Type == "custom" && cu.Rows[0].Minutes == 17 && cu.Rows[0].Name == "Custom");
-            cu.Rows[0].Upgraded = true;
-            passed += Check(fails, "custom ignores the upgrade flag", cu.Rows[0].EffectiveMinutes == 17);
+            passed += Check(fails, "custom has no mod slots", Row.ModsFor("custom").Length == 0 && cu.Rows[0].EffectiveMinutes == 17);
             Config cgr = Config.Parse("[timer]\ntype=meth\n[timer]\ntype=custom\n[timer]\ntype=workbench\n");
             passed += Check(fails, "custom rows group last", cgr.Rows[0].Type == "workbench" && cgr.Rows[1].Type == "meth" && cgr.Rows[2].Type == "custom");
 
@@ -1729,15 +1853,13 @@ minutes=60
             Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
             passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
 
-            // --- contrabench: 30 base, 26 upgraded ---
+            // --- contrabench: 30 base, printer grades ---
             Row cb = new Row(); cb.Type = "contrabench";
             passed += Check(fails, "contrabench base 30", cb.EffectiveMinutes == 30);
-            cb.Upgraded = true;
-            passed += Check(fails, "contrabench upgraded 26", cb.EffectiveMinutes == 26 && cb.TotalSeconds == 1560);
-            Row cb45 = new Row(); cb45.Type = "contrabench"; cb45.Minutes = 45; cb45.Upgraded = true;
-            passed += Check(fails, "contrabench upgrade scales with minutes (45 -> 39)", cb45.EffectiveMinutes == 39);
-            passed += Check(fails, "contrabench upgraded flag survives the ini round-trip", Config.Parse("[timer]\ntype=contrabench\nupgraded=on\n").Rows[0].Upgraded);
-            passed += Check(fails, "freezer upgraded flag survives the ini round-trip", Config.Parse("[timer]\ntype=freezer\nupgraded=on\n").Rows[0].Upgraded);
+            cb.Mods.Add("printer15");
+            passed += Check(fails, "basic printer = 26", cb.EffectiveMinutes == 26 && cb.TotalSeconds == 1560);
+            Row cb45 = new Row(); cb45.Type = "contrabench"; cb45.Minutes = 45; cb45.Mods.Add("printer25");
+            passed += Check(fails, "good printer scales with minutes (45 -> 34)", cb45.EffectiveMinutes == 34);
 
             // --- engine: end detection + remind schedule, with a hand-turned clock ---
             DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
@@ -1747,9 +1869,9 @@ minutes=60
             Clock = delegate { return t0; };
             try
             {
-                ef.cfg.Rows[0].Upgraded = true;
+                ef.cfg.Rows[0].Mods.Add("locksmith");
                 ef.StartRow(0);
-                passed += Check(fails, "start sets ends at +24 min for upgraded workbench", ef.cfg.Rows[0].Running && ef.cfg.Rows[0].EndsUtc == t0.AddMinutes(24));
+                passed += Check(fails, "start sets ends at +24 min for tooled workbench", ef.cfg.Rows[0].Running && ef.cfg.Rows[0].EndsUtc == t0.AddMinutes(24));
 
                 Clock = delegate { return t0.AddMinutes(24).AddSeconds(1); };
                 ef.OnTick();
@@ -1829,13 +1951,12 @@ minutes=60
                 ef.RemoveRow(3);
                 passed += Check(fails, "rows removed back to three", ef.cfg.Rows.Count == 3);
 
-                // --- freezer: the game-data number and its upgrade ---
-                passed += Check(fails, "freezer upgrade factor is 45/60", Row.UpgradeFactor("freezer") == 45.0 / 60.0);
-                Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 60; fz.Upgraded = true;
-                passed += Check(fails, "freezer upgraded runs 45", fz.EffectiveMinutes == 45);
-                passed += Check(fails, "freezer upgraded label says so", fz.DurationLabel == "45 minutes \u00b7 upgraded");
+                // --- freezer: the game-data number and its mods ---
+                Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 60; fz.Mods.Add("evaporator"); fz.Mods.Add("refrigerant");
+                passed += Check(fails, "freezer with both modules runs 45", fz.EffectiveMinutes == 45);
+                passed += Check(fails, "freezer modded label names them", fz.DurationLabel == "45 minutes \u00b7 Evaporator, Refrigerant");
                 Row fz2 = new Row(); fz2.Type = "freezer"; fz2.Minutes = 60;
-                passed += Check(fails, "freezer plain runs 60", fz2.EffectiveMinutes == 60 && !fz2.DurationLabel.Contains("upgraded"));
+                passed += Check(fails, "freezer plain runs 60", fz2.EffectiveMinutes == 60 && !fz2.DurationLabel.Contains("\u00b7"));
 
                 // --- the six researched rows ---
                 passed += Check(fails, "grow defaults 60 Grow table", Row.DefaultMinutes("grow") == 60 && Row.DefaultName("grow") == "Grow table");
@@ -1844,9 +1965,12 @@ minutes=60
                 passed += Check(fails, "city defaults 35 Looty Bay", Row.DefaultMinutes("city") == 35 && Row.DefaultName("city") == "Looty Bay");
                 passed += Check(fails, "tax defaults 60 Tax batch", Row.DefaultMinutes("tax") == 60 && Row.DefaultName("tax") == "Tax batch");
                 passed += Check(fails, "wipe defaults 10080 Wipe raid", Row.DefaultMinutes("wipe") == 10080 && Row.DefaultName("wipe") == "Wipe raid");
-                passed += Check(fails, "researched types have no upgrade toggle",
-                    Row.UpgradeFactor("grow") == 1.0 && Row.UpgradeFactor("crate") == 1.0 && Row.UpgradeFactor("safe") == 1.0 &&
-                    Row.UpgradeFactor("city") == 1.0 && Row.UpgradeFactor("tax") == 1.0 && Row.UpgradeFactor("wipe") == 1.0);
+                passed += Check(fails, "types with no mod registry stay bare",
+                    Row.ModsFor("city").Length == 0 && Row.ModsFor("tax").Length == 0 && Row.ModsFor("wipe").Length == 0 &&
+                    Row.ModsFor("meth").Length == 0 && Row.ModsFor("custom").Length == 0);
+                passed += Check(fails, "open tools fit every open timer",
+                    Row.ModsFor("workbench").Length == 3 && Row.ModsFor("crate").Length == 3 && Row.ModsFor("safe").Length == 3 &&
+                    Row.ModsFor("grow").Length == 3 && Row.ModsFor("freezer").Length == 2 && Row.ModsFor("contrabench").Length == 2);
                 Config rt6 = Config.Parse("[timer]\ntype=workbench\n[timer]\ntype=wipe\nminutes=10080\n[timer]\ntype=grow\nminutes=52.8\n[timer]\ntype=city\n");
                 // sorted by group: workbench, grow, city, wipe
                 passed += Check(fails, "wipe 7-day minutes round-trip", rt6.Rows[3].Type == "wipe" && rt6.Rows[3].Minutes == 10080);
@@ -1939,18 +2063,18 @@ minutes=60
                 File.WriteAllText(iniPath, "[settings]\nvolume=80\nmy_note=hello world\n; a note line\n[timer]\ntype=workbench\n", Encoding.UTF8);
                 Config sv = Config.Parse(File.ReadAllText(iniPath, Encoding.UTF8));
                 sv.Path = iniPath;
-                sv.Rows[0].Upgraded = true;
+                sv.Rows[0].Mods.Add("locksmith");
                 sv.Save();
                 string savedIni = File.ReadAllText(iniPath, Encoding.UTF8);
                 passed += Check(fails, "unknown settings keys survive the rewrite", savedIni.Contains("my_note=hello world") && savedIni.Contains("; a note line"));
-                passed += Check(fails, "owned keys still rewritten", savedIni.Contains("volume=80") && savedIni.Contains("upgraded=on") && savedIni.Contains("server_region="));
+                passed += Check(fails, "owned keys still rewritten", savedIni.Contains("volume=80") && savedIni.Contains("mods=locksmith") && savedIni.Contains("server_region="));
                 Config sv2 = Config.Parse(savedIni);
-                passed += Check(fails, "rewritten file still parses with its rows", sv2.Rows.Count == 1 && sv2.Rows[0].Upgraded && sv2.Volume == 80 && sv2.ServerRegion == "na");
+                passed += Check(fails, "rewritten file still parses with its rows", sv2.Rows.Count == 1 && sv2.Rows[0].Mods.Contains("locksmith") && sv2.Volume == 80 && sv2.ServerRegion == "na");
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
                 ef.cfg.Rows[0].Running = false; ef.cfg.Rows[0].Ready = false;
-                ef.cfg.Rows[0].Upgraded = true;
+                ef.cfg.Rows[0].Mods.Add("locksmith");
                 ef.cfg.Rows[1].Running = true; ef.cfg.Rows[1].Ready = false; ef.cfg.Rows[1].EndsUtc = t0.AddSeconds(44 * 60 + 30);
                 ef.cfg.Rows[2].Running = false; ef.cfg.Rows[2].Ready = true; ef.cfg.Rows[2].EndsUtc = t0.AddSeconds(-75);
                 ef.blink = true;

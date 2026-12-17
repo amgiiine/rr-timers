@@ -16,15 +16,15 @@ Add rows from the right-click menu — as many as you run stations. Rows stay
 grouped by type. Every number below is either read from the game's own data or
 measured in game (details in the README's provenance notes).
 
-| Row | Base | Upgraded | Notes |
+| Row | Base | With mods | Notes |
 |---|---|---|---|
-| Workbench | 30 min | **24 min** | the upgrade toggle is per row |
-| Contrabench | 30 min | **26 min** | |
+| Workbench | 30 min | 24 → **10** | tick your tools in the row's Mods menu |
+| Contrabench | 30 min | 26 / **22.5** | Label Printer grades — one slot, ticking the better one replaces the first |
 | Freezer | 60 min | **45 min** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
 | Meth cook | 60 min | **tier picker** | a tray pops each tick; right-click → Reactor tier: t2 = 53 min (tray/8:50), t3 = 44:56 (tray/5:37) |
-| Grow table | 60 min | — | boosters change it — set Minutes to what your table does |
-| Crate open | 15 min | — | Collection Crate at the cargo workbench |
-| Safe open | 60 min | — | safes take an hour where most cargo takes 30 |
+| Grow table | 60 min | → **30** | tick Fan / Pump / UV — all three is the measured 30 |
+| Crate open | 15 min | → **5** | Collection Crate at the cargo workbench; same three tools as the workbench |
+| Safe open | 60 min | → **21** | safes take an hour where most cargo takes 30; same three tools |
 | Looty Bay | 35 min | — | the city clock is 40 min and only warns in the last 5 — this chimes when it's time to leave |
 | Tax batch | 60 min | — | community number; recalibrate to your own van |
 | Wipe raid | 7 days | — | start it when the server opens; chimes at the raid |
@@ -50,8 +50,11 @@ fight never resets a cook.
 
 ## Right-click menus
 
-- **On a row**: Start/Restart · Stop · Set remaining… · Upgraded (toggle, types
-  that have one) · Minutes (a list, plus **Other…** for any value) · Remove.
+- **On a row**: Start/Restart · Stop · Set remaining… · **Mods** (tick the speedup
+  items installed on that station — Locksmith Tools, Cargo Saw, Plasma Cutter,
+  Label Printer, Evaporator, Refrigerant, Fan, Pump, UV — the row's time follows,
+  applied at the next start) · Reactor tier (meth) · Minutes (a list, plus
+  **Other…** for any value) · Remove.
 - **Anywhere else**: Add Workbench / Contrabench / Freezer / Meth cook ·
   **Add more ▸** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
   raid) · Add Custom timer · Reset all timers · Always on top · Voice alerts ·

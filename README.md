@@ -7,11 +7,11 @@ game — just the box.
 **Just want to use it?** Read **[GUIDE.md](GUIDE.md)** — the player's guide. The rest
 of this file is the build/developer story.
 
-| Row | Base | Upgraded |
+| Row | Base | With mods |
 |---|---|---|
-| Workbench | 30 min | **24 min** (toggle) |
-| Contrabench | 30 min | **26 min** (toggle) |
-| Freezer | 60 min per load | **45 min** (toggle) |
+| Workbench | 30 min | 24 (one tool) → **10** (full kit) |
+| Contrabench | 30 min | 26 / **22.5** (printer grades) |
+| Freezer | 60 min per load | **45** (both modules) |
 | Meth cook | 60 min | — |
 | Grow table | 60 min | —† |
 | Crate open | 15 min | — |
@@ -33,17 +33,17 @@ powder bag's 30-min open timer is the workbench 30 we all know, and the speedup
 bonuses (evaporator +11.7%, refrigerant +13%) match the community numbers exactly.
 The "30 min per load" the wikis quote was never measured — it was a guess that
 propagated (the helper app ships it flagged "not measured by us yet"). The
-**Upgraded** toggle (both freezer modules) = **45 min** by the subtractive model —
+**Mods** checkbox for both freezer modules = **45 min** by the subtractive model —
 the same formula that predicted both measured grow-table timings to the minute; if
-your upgraded freezer finishes elsewhere, Minutes → Other… and tell me the number.
+your modded freezer finishes elsewhere, Minutes → Other… and tell me the number.
 
 The six researched rows (added 2026-12-16, from the timers report — every number
 community-verified, the crate's 900-second open timer read straight from game data):
 
 - **Grow table — 60 min** for every rarity, agreed everywhere. †The booster math forks
   (fan +12% / pump +14% / UV +24%: all three = 40 min by one formula, 30 min by the
-  other, and the only in-game timing says 30), so there is no upgrade toggle — set
-  Minutes to what your own table does (Other… takes 52.8 or 30 or 40).
+  other, and the only in-game timing says 30), so **tick the boosters you actually
+  installed** — all three = 30, exactly what the one real timing measured.
 - **Crate open — 15 min** for a Collection Crate at the cargo workbench (most cargo is
   30; the crate is half).
 - **Safe open — 60 min** — safes take an hour where suitcases and crates take 30.
@@ -61,11 +61,12 @@ independent points (both measured grow timings, and the play-observed 30→24 an
 
 - **Cargo open workbench** (workbench / crate / safe rows): Locksmith Tools +20%,
   Cargo Saw +20%, Plasma Cargo Cutter +25% — three separate slots, so a bench can
-  hold all three. One 0.2 tool: 30 → **24** (the app's Upgraded toggle). All three:
-  30 → ~10:30, safe 60 → ~21, crate 15 → ~5:15 (model; set Minutes → Other…).
+  hold all three — and they're all in the row's **Mods** menu now, so ticking what
+  you installed does the math: one 0.2 tool → 24, full kit → 10, safe 60 → 21,
+  crate 15 → 5.
 - **Contraband Workbench**: Label Printer, two grades — +15% (30 → **25.5**, the
   app's 26) and +25% (30 → **22.5**).
-- **Freezer**: Evaporator +11.7% and Refrigerant +13% — both → 45 (the toggle).
+- **Freezer**: Evaporator +11.7% and Refrigerant +13% — both → 45 (in the Mods menu).
 - **Meth cook**: the reactor's mod slots (engine / thermometer / converter) improve
   *quality odds*, not speed — the only speedup is the reactor tier, and meth rows
   have a **Reactor tier** picker: tier 1 = 60 min (4 trays, one per 15:00), tier 2
@@ -118,8 +119,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
 - **Meth cook rows** — a tray pops each quarter of the run, and the row shows it
   between the name and the countdown: `(1x tray ready)` at 45 min left, `(2x)` at
   30, `(3x)` at 15 — the fourth tray is the cook finishing (the READY chime).
-- **Right-click a row** — Start/Restart · Stop · **Upgraded (24 min)** (workbench rows)
-  · Remove. The upgrade applies at the *next* start, never mid-cycle.
+- **Right-click a row** — Start/Restart · Stop · **Mods** (tick the speedup items
+  installed on that station — the row's time follows, applied at the *next* start,
+  never mid-cycle) · Reactor tier (meth) · Minutes · Remove.
 - **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Freezer / Add Meth
   cook · **Add more** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
   raid) · Add Custom timer · Reset all · Always on top · Voice alerts · Remind every ·
@@ -146,13 +148,17 @@ voice=on                 ; say the alert out loud when a timer finishes
 remind_every_seconds=120 ; repeat the alert while a timer sits finished. 0 = alert once
 opacity=92               ; 30 to 100
 always_on_top=on
-upgraded_default=off     ; new workbench rows start upgraded
+upgraded_default=off     ; retired (mods replaced it); dropped on the next rewrite
 
 [timer]
 type=workbench           ; workbench | contrabench | freezer | meth | grow | crate | safe | city | tax | wipe | custom
 name=Workbench
-minutes=30               ; base minutes, before the upgrade cut
-upgraded=off             ; workbench/contrabench/freezer rows: 30→24 (or 26), freezer 60→45
+minutes=30               ; base minutes, before any mods
+mods=locksmith           ; speedup items installed on this station:
+                         ;   locksmith/saw/plasma (workbench, crate, safe rows)
+                         ;   printer15 or printer25 (contrabench - one slot)
+                         ;   evaporator/refrigerant (freezer), fan/pump/uv (grow)
+                         ; stacking is subtractive: time x (1 - sum of bonuses)
 ```
 
 Keep your own notes in `[settings]` — the app rewrites the `[timer]` blocks when you
