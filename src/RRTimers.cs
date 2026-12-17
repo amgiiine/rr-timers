@@ -242,8 +242,18 @@ minutes=60
                 if (String.IsNullOrEmpty(r.Name)) r.Name = Row.DefaultName(r.Type);
                 if (r.Minutes <= 0) r.Minutes = Row.DefaultMinutes(r.Type);
             }
+            // keep the groups together: workbenches first, then freezers, then meths.
+            // Stable, so rows of one kind keep the order they were added in.
+            c.Rows.Sort(delegate(Row a, Row b) { return TypeOrder(a.Type).CompareTo(TypeOrder(b.Type)); });
             if (c.Rows.Count == 0) c.Rows.AddRange(DefaultRows());
             return c;
+        }
+
+        static int TypeOrder(string type)
+        {
+            if (type == "freezer") return 1;
+            if (type == "meth") return 2;
+            return 0;
         }
 
         public static List<Row> DefaultRows()
@@ -716,7 +726,11 @@ minutes=60
             foreach (Row o in cfg.Rows) if (o.Type == type) same++;
             if (same > 1) r.Name = r.Name + " " + same;
             r.Upgraded = type == "workbench" && cfg.UpgradedDefault;
-            cfg.Rows.Add(r);
+            // a new row joins its own group, right after the last row of that kind
+            int at = 0;
+            for (int i = 0; i < cfg.Rows.Count; i++)
+                if (cfg.Rows[i].Type == type) at = i + 1;
+            cfg.Rows.Insert(at, r);
             SaveRowsIni();
             ApplyConfig(false);
             Flash(r.Name + " added, " + r.DurationLabel);
@@ -1171,6 +1185,18 @@ minutes=60
                 passed += Check(fails, "RowAt past the last row is -1", ef.RowAt(new Point(10, PxOf(ef, PAD + 3 * ROW))) == -1);
                 string k1 = ef.PaintKey(t0), k2 = ef.PaintKey(t0.AddSeconds(30));
                 passed += Check(fails, "paint key changes as time moves", k1 != k2);
+
+                // --- rows stay grouped: workbenches, freezers, meths ---
+                Config gr = Config.Parse("[timer]\ntype=freezer\nname=FZ1\n[timer]\ntype=workbench\nname=WB1\n[timer]\ntype=meth\n[timer]\ntype=workbench\nname=WB2\n");
+                passed += Check(fails, "parse groups rows by type", gr.Rows.Count == 4 && gr.Rows[0].Name == "WB1" && gr.Rows[1].Name == "WB2" && gr.Rows[2].Type == "freezer" && gr.Rows[3].Type == "meth");
+                ef.AddRow("workbench");
+                passed += Check(fails, "added row joins the workbench group", ef.cfg.Rows.Count == 4 && ef.cfg.Rows[1].Name == "Workbench 2" && ef.cfg.Rows[2].Type == "freezer");
+                ef.AddRow("meth");
+                // [WB, WB2, FZ, Meth, Meth 2]: the new meth joins the old one at the bottom
+                passed += Check(fails, "added meth row joins the bottom group", ef.cfg.Rows.Count == 5 && ef.cfg.Rows[2].Type == "freezer" && ef.cfg.Rows[3].Type == "meth" && ef.cfg.Rows[4].Type == "meth");
+                ef.RemoveRow(1);
+                ef.RemoveRow(3);
+                passed += Check(fails, "rows removed back to three", ef.cfg.Rows.Count == 3);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
