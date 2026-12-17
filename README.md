@@ -75,8 +75,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
 
 ## Using it
 
-- **Click an idle or READY row** — starts it. A READY row restarting also silences its
-  alert.
+- **Click an idle row** — starts it.
+- **READY row** — a click **stops** it: the alert goes quiet and the row sits idle.
+  Want it again? Click twice — stop, then start.
 - **Running row** — a stray single click does nothing (the status line tells you);
   **double-click** restarts.
 - **Right-click a row** — Start/Restart · Stop · **Upgraded (24 min)** (workbench rows)

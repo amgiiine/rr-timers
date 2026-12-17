@@ -1155,6 +1155,19 @@ minutes=60
             Location = new Point(downLocation.X + dx, downLocation.Y + dy);
         }
 
+        // A click advances one step: an idle row starts, a READY row stops back to idle
+        // (the repeating alert goes quiet) - restarting a finished timer is the
+        // two-click stop -> start. A running row still needs a double-click so a
+        // stray click cannot reset it.
+        public void ClickRow(int idx, int clicks)
+        {
+            Row r = cfg.Rows[idx];
+            if (r.Ready) { StopRow(idx); return; }
+            if (!r.Running) { StartRow(idx); return; }
+            if (clicks >= 2) StartRow(idx);
+            else Flash("double-click to restart " + r.Name);
+        }
+
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
@@ -1164,12 +1177,7 @@ minutes=60
                 if (dragged) { SaveState(); return; }
                 int idx = RowAt(e.Location);
                 if (idx < 0) return;
-                Row r = cfg.Rows[idx];
-                // One click starts an idle or finished timer. A running one needs a double-click so a
-                // stray click cannot reset it.
-                if (!r.Running) { StartRow(idx); return; }
-                if (downClicks >= 2) StartRow(idx);
-                else Flash("double-click to restart " + r.Name);
+                ClickRow(idx, downClicks);
             }
             else if (e.Button == MouseButtons.Right)
             {
@@ -1521,6 +1529,27 @@ minutes=60
                     OverlayForm.ParseMinutesText("soon") == null && OverlayForm.ParseMinutesText("") == null &&
                     OverlayForm.ParseMinutesText("0") == null && OverlayForm.ParseMinutesText("-5") == null &&
                     OverlayForm.ParseMinutesText("999999") == null);
+
+                // --- click steps: idle starts, READY stops, running needs a double ---
+                Config ckc = Config.Parse(Config.DefaultText);
+                ckc.Path = iniPath;
+                OverlayForm cf = new OverlayForm(ckc, true);
+                Clock = delegate { return t0; };
+                cf.ClickRow(0, 1);
+                passed += Check(fails, "click starts an idle row", cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Ready);
+                Clock = delegate { return t0.AddMinutes(24).AddSeconds(1); };
+                cf.OnTick();
+                passed += Check(fails, "row runs to READY", cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running);
+                cf.ClickRow(0, 1);
+                passed += Check(fails, "click on READY stops it", !cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running);
+                cf.ClickRow(0, 1);
+                DateTime cfEnd = cf.cfg.Rows[0].EndsUtc;
+                passed += Check(fails, "click after the stop starts it again", cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Ready);
+                cf.ClickRow(0, 1);
+                passed += Check(fails, "stray click on a running row changes nothing", cf.cfg.Rows[0].Running && cf.cfg.Rows[0].EndsUtc == cfEnd);
+                Clock = delegate { return t0.AddMinutes(24).AddSeconds(11); };   // so the restart's new end differs
+                cf.ClickRow(0, 2);
+                passed += Check(fails, "double-click restarts a running row", cf.cfg.Rows[0].Running && cf.cfg.Rows[0].EndsUtc == cfEnd.AddSeconds(10));
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
