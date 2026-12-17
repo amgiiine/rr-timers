@@ -879,6 +879,9 @@ minutes=60
                 d.Controls.Add(cancel);
                 d.AcceptButton = ok;
                 d.CancelButton = cancel;
+                d.ActiveControl = tb;
+                // the owner never takes focus by design, so the box must grab the keyboard itself
+                d.Shown += delegate { tb.Focus(); tb.SelectAll(); };
                 d.Activate();
 
                 if (d.ShowDialog(this) == DialogResult.OK)
