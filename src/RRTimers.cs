@@ -1,6 +1,8 @@
 // RR Timers - tiny click-to-start station timers for ROB RUN.
-// Workbench 30 min (24 when upgraded), Freezer 45 min, Meth cook 60 min. Add more rows for more benches.
-// Free to use and share. No network, no installs, no admin rights, no microphone, no hotkeys.
+// Workbench 30 min (24 when upgraded), Freezer 60, Meth cook 60. Add more rows for more benches.
+// Free to use and share. One optional network call: the Server wipe dialog asks
+// metaforge.app for your server's open time - nothing else, ever. No installs, no
+// admin rights, no microphone, no hotkeys.
 // It never opens, reads, injects into or changes the game process, its files, its memory or its network traffic.
 // Build: see build.ps1 (uses the C# compiler that ships with Windows).
 
@@ -13,10 +15,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Media;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -169,6 +173,9 @@ namespace RRTimers
         public int Opacity = 92;
         public bool TopMost = true;
         public bool UpgradedDefault;
+        public string ServerRegion = "na";
+        public string ServerType = "veterans";
+        public string ServerId = "";
         public List<Row> Rows = new List<Row>();
         public string Path;
 
@@ -308,6 +315,9 @@ minutes=60
                         else if (key == "opacity") c.Opacity = Math.Min(100, Math.Max(30, int.Parse(val)));
                         else if (key == "always_on_top") c.TopMost = On(val);
                         else if (key == "upgraded_default") c.UpgradedDefault = On(val);
+                        else if (key == "server_region" && val.Length > 0) c.ServerRegion = val.ToLowerInvariant();
+                        else if (key == "server_type" && val.Length > 0) c.ServerType = val.ToLowerInvariant();
+                        else if (key == "server_id") c.ServerId = val.Trim();
                     }
                 }
                 catch { }
@@ -375,6 +385,9 @@ minutes=60
             sb.AppendLine("opacity=" + Opacity + "               ; 30 to 100");
             sb.AppendLine("always_on_top=" + (TopMost ? "on" : "off"));
             sb.AppendLine("upgraded_default=" + (UpgradedDefault ? "on" : "off") + "     ; new workbench rows start upgraded");
+            sb.AppendLine("server_region=" + ServerRegion + "            ; Server wipe dialog: na or eu");
+            sb.AppendLine("server_type=" + ServerType + "   ; veterans or first-timers");
+            sb.AppendLine("server_id=" + ServerId + "               ; your server's 4 digits");
             sb.AppendLine();
             foreach (Row r in Rows)
             {
@@ -388,9 +401,52 @@ minutes=60
             return sb.ToString();
         }
 
+        // Settings keys the app owns and rewrites; anything else in [settings]
+        // (user notes, comment lines) is carried over untouched by Save().
+        static string[] OwnedSettingKeys = new string[]
+        {
+            "volume", "voice", "remind_every_seconds", "opacity", "always_on_top",
+            "upgraded_default", "server_region", "server_type", "server_id"
+        };
+
+        List<string> UnknownSettingLines()
+        {
+            List<string> extra = new List<string>();
+            try
+            {
+                bool inSettings = false;
+                foreach (string raw in File.ReadAllLines(Path))
+                {
+                    string tr = raw.Trim();
+                    if (tr.Length == 0) continue;
+                    if (tr.StartsWith("[")) { inSettings = tr.ToLowerInvariant().StartsWith("[settings"); continue; }
+                    if (!inSettings) continue;
+                    if (tr[0] == ';') { extra.Add(tr); continue; }   // note lines survive too
+                    int eq = tr.IndexOf('=');
+                    if (eq <= 0) continue;
+                    if (Array.IndexOf(OwnedSettingKeys, tr.Substring(0, eq).Trim().ToLowerInvariant()) < 0)
+                        extra.Add(tr);
+                }
+            }
+            catch { }
+            return extra;
+        }
+
         public void Save()
         {
-            try { File.WriteAllText(Path, BuildIni(), Encoding.UTF8); } catch { }
+            try
+            {
+                string body = BuildIni();
+                List<string> extra = UnknownSettingLines();
+                if (extra.Count > 0)
+                {
+                    int at = body.IndexOf("[timer]", StringComparison.Ordinal);
+                    if (at > 0)
+                        body = body.Substring(0, at) + string.Join(Environment.NewLine, extra.ToArray()) + Environment.NewLine + body.Substring(at);
+                }
+                File.WriteAllText(Path, body, Encoding.UTF8);
+            }
+            catch { }
         }
 
         // Rewrites one key in the [settings] block and keeps the note after it.
@@ -937,6 +993,7 @@ minutes=60
             {
                 try { System.Diagnostics.Process.Start("notepad.exe", "\"" + cfg.Path + "\""); } catch { }
             });
+            m.Items.Add("Server wipe\u2026", null, delegate { ShowServerWipe(); });
             m.Items.Add("Reload settings", null, delegate { Reload(); });
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(Visible ? "Hide timer box" : "Show timer box", null, delegate { Visible = !Visible; });
@@ -1113,6 +1170,148 @@ minutes=60
                     else Flash("could not read \"" + tb.Text + "\" - use minutes, up to 31 days");
                 }
             }
+        }
+
+        // ---------- server wipe anchor (the app's only network call) ----------
+
+        static string FetchServerJson(string region, string type)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                using (WebClient wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "RRTimers station-timer box");
+                    wc.Proxy = null;   // direct; skip system-proxy auto-detect stalls
+                    return wc.DownloadString("https://metaforge.app/api/rob-run/servers?region="
+                        + Uri.EscapeDataString(region) + "&type=" + Uri.EscapeDataString(type));
+                }
+            }
+            catch { return null; }
+        }
+
+        // metaforge's reply -> the one server we asked for. Only the top-level
+        // "servers" array is searched, so a same-id entry in the region's closed
+        // list can never shadow the live one. Objects are flat, so a bounded
+        // per-object pattern is honest here; anything not matching is a miss.
+        public static string ParseServerStart(string json, int serverId, out long startTsMs)
+        {
+            startTsMs = 0;
+            int at = (json ?? "").IndexOf("\"servers\":", StringComparison.Ordinal);
+            if (at < 0) return null;
+            Match m = Regex.Match(json.Substring(at),
+                "\\{\"id\":(\\d+),\"name\":\"([^\"]*)\"[^{}]*?\"startTs\":(\\d+)");
+            while (m.Success)
+            {
+                if (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) == serverId)
+                {
+                    startTsMs = long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                    return m.Groups[2].Value;
+                }
+                m = m.NextMatch();
+            }
+            return null;
+        }
+
+        // The raid lands 7 days after the server opens - the wipe row's own default.
+        public static DateTime RaidUtcFromStartMs(long startTsMs)
+        {
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(startTsMs).AddDays(7);
+        }
+
+        DateTime raidUtcFromFetch = DateTime.MinValue;
+
+        void ShowServerWipe()
+        {
+            SetForegroundWindow(Handle);
+            raidUtcFromFetch = DateTime.MinValue;
+            using (Form d = new Form())
+            {
+                d.FormBorderStyle = FormBorderStyle.FixedToolWindow;
+                d.StartPosition = FormStartPosition.Manual;
+                d.Size = new Size(Px(430), Px(218));
+                d.Location = new Point(Location.X + Width / 2 - Px(215), Location.Y + Height + Px(6));
+                d.BackColor = Color.FromArgb(24, 26, 32);
+                d.ForeColor = Color.FromArgb(242, 244, 247);
+                d.Text = "Anchor Wipe raid to your server";
+                d.ShowInTaskbar = false;
+                d.TopMost = true;
+
+                Label lr = new Label { Text = "Region", AutoSize = true, Location = new Point(Px(10), Px(13)), ForeColor = d.ForeColor, BackColor = d.BackColor };
+                ComboBox cbR = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(Px(62), Px(10)), Width = Px(60) };
+                cbR.Items.AddRange(new object[] { "na", "eu" });
+                cbR.SelectedItem = cfg.ServerRegion == "eu" ? "eu" : "na";
+                Label lt = new Label { Text = "Type", AutoSize = true, Location = new Point(Px(140), Px(13)), ForeColor = d.ForeColor, BackColor = d.BackColor };
+                ComboBox cbT = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(Px(180), Px(10)), Width = Px(115) };
+                cbT.Items.AddRange(new object[] { "veterans", "first-timers" });
+                cbT.SelectedItem = cfg.ServerType == "first-timers" ? "first-timers" : "veterans";
+                Label li = new Label { Text = "Server", AutoSize = true, Location = new Point(Px(310), Px(13)), ForeColor = d.ForeColor, BackColor = d.BackColor };
+                TextBox tbId = new TextBox { Location = new Point(Px(355), Px(10)), Width = Px(55), Text = cfg.ServerId };
+                Button fetch = new Button { Text = "Fetch", Location = new Point(Px(10), Px(46)) };
+                Label res = new Label { AutoSize = false, Location = new Point(Px(10), Px(84)), Size = new Size(Px(400), Px(54)), ForeColor = d.ForeColor, BackColor = d.BackColor, Text = "The raid lands 7 days after your server opened - fetch reads its open time from metaforge.app." };
+                Button apply = new Button { Text = "Set wipe row", Location = new Point(Px(10), Px(150)), Enabled = false };
+                Button close = new Button { Text = "Close", Location = new Point(Px(110), Px(150)), DialogResult = DialogResult.Cancel };
+                d.Controls.AddRange(new Control[] { lr, cbR, lt, cbT, li, tbId, fetch, res, apply, close });
+                d.CancelButton = close;
+                d.ActiveControl = tbId;
+                d.Shown += delegate { tbId.Focus(); tbId.SelectAll(); };
+                d.Activate();
+
+                fetch.Click += delegate
+                {
+                    string region = cbR.SelectedItem as string ?? "na";
+                    string type = cbT.SelectedItem as string ?? "veterans";
+                    string id = tbId.Text.Trim();
+                    res.Text = "asking metaforge.app ...";
+                    fetch.Enabled = false;
+                    apply.Enabled = false;
+                    // never block the box's own ticking on the wire
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        string json = FetchServerJson(region, type);
+                        try { d.BeginInvoke((MethodInvoker)delegate { Fetched(d, res, apply, json, region, type, id); }); }
+                        catch { }   // dialog closed mid-fetch
+                    });
+                };
+                apply.Click += delegate
+                {
+                    if (raidUtcFromFetch == DateTime.MinValue) return;
+                    int wi = -1;
+                    for (int i = 0; i < cfg.Rows.Count; i++) if (cfg.Rows[i].Type == "wipe") { wi = i; break; }
+                    if (wi < 0) { AddRow("wipe"); for (int i = 0; i < cfg.Rows.Count; i++) if (cfg.Rows[i].Type == "wipe") { wi = i; break; } }
+                    if (wi < 0) return;
+                    Row r = cfg.Rows[wi];
+                    r.Minutes = Row.DefaultMinutes("wipe");
+                    r.Running = true; r.Ready = false; r.Silenced = false;
+                    r.EndsUtc = raidUtcFromFetch; r.NextRemindUtc = DateTime.MaxValue;
+                    SaveState();
+                    Flash("Wipe raid anchored: " + raidUtcFromFetch.ToLocalTime().ToString("ddd M/d h:mm tt", CultureInfo.InvariantCulture));
+                    lastPaintKey = "";
+                    Invalidate();
+                    d.Close();
+                };
+                d.ShowDialog(this);
+            }
+        }
+
+        void Fetched(Form d, Label res, Button apply, string json, string region, string type, string id)
+        {
+            if (IsDisposed || d.IsDisposed) return;
+            int sid;
+            if (json == null) { res.Text = "could not reach metaforge.app - check you are online, then try again"; return; }
+            if (!int.TryParse(id, out sid)) { res.Text = "server id is the 4 digits, e.g. 2568"; return; }
+            long ts;
+            string nm = ParseServerStart(json, sid, out ts);
+            if (nm == null) { res.Text = "no " + type + " server " + id + " is live in " + region.ToUpperInvariant() + " right now"; return; }
+            DateTime raid = RaidUtcFromStartMs(ts);
+            raidUtcFromFetch = raid;
+            res.Text = nm + " \u00b7 raid " + raid.ToLocalTime().ToString("ddd M/d h:mm tt", CultureInfo.InvariantCulture)
+                + "  (" + Fmt((raid - Clock()).TotalSeconds) + " from now)";
+            apply.Enabled = true;
+            // remember the pick for next time
+            cfg.ServerRegion = region; cfg.ServerType = type; cfg.ServerId = id;
+            SaveRowsIni();
         }
 
         void BuildMenu(ContextMenuStrip m)
@@ -1670,6 +1869,31 @@ minutes=60
                 passed += Check(fails, "mixed units parse", OverlayForm.ParseRemaining("2h 30m") == 9000.0);
                 passed += Check(fails, "units with minutes still parse", OverlayForm.ParseRemaining("6d 23h 45m") == 6 * 86400.0 + 23 * 3600.0 + 2700.0);
                 passed += Check(fails, "junk unit is null", OverlayForm.ParseRemaining("6x") == null && OverlayForm.ParseRemaining("d") == null);
+
+                // --- server wipe: parse metaforge's list, anchor the raid ---
+                const string srvJson = "{\"region\":{\"closed\":[{\"id\":2568,\"name\":\"Decoy Closed\",\"startTs\":111}]}," +
+                    "\"servers\":[{\"id\":1234,\"name\":\"Other Place\",\"occupancy\":0,\"startTs\":1797000000000,\"fullAt\":null}," +
+                    "{\"id\":2568,\"name\":\"Coastal Desierto\",\"occupancy\":1,\"startTs\":1797438930000,\"scheduled\":false,\"peak\":0,\"fullAt\":null,\"wipes\":0}]}";
+                long srvTs;
+                string srvNm = OverlayForm.ParseServerStart(srvJson, 2568, out srvTs);
+                passed += Check(fails, "server parse finds the live entry, not the closed decoy", srvNm == "Coastal Desierto" && srvTs == 1797438930000);
+                long srvTs2;
+                passed += Check(fails, "server parse finds the other server", OverlayForm.ParseServerStart(srvJson, 1234, out srvTs2) == "Other Place" && srvTs2 == 1797000000000);
+                long srvTs3;
+                passed += Check(fails, "unknown server id misses cleanly", OverlayForm.ParseServerStart(srvJson, 9999, out srvTs3) == null && srvTs3 == 0);
+                passed += Check(fails, "raid is seven days after open", OverlayForm.RaidUtcFromStartMs(1797438930000) == new DateTime(2026, 12, 23, 16, 35, 30, DateTimeKind.Utc));
+
+                // --- unknown settings survive the app's row rewrite ---
+                File.WriteAllText(iniPath, "[settings]\nvolume=80\nmy_note=hello world\n; a note line\n[timer]\ntype=workbench\n", Encoding.UTF8);
+                Config sv = Config.Parse(File.ReadAllText(iniPath, Encoding.UTF8));
+                sv.Path = iniPath;
+                sv.Rows[0].Upgraded = true;
+                sv.Save();
+                string savedIni = File.ReadAllText(iniPath, Encoding.UTF8);
+                passed += Check(fails, "unknown settings keys survive the rewrite", savedIni.Contains("my_note=hello world") && savedIni.Contains("; a note line"));
+                passed += Check(fails, "owned keys still rewritten", savedIni.Contains("volume=80") && savedIni.Contains("upgraded=on") && savedIni.Contains("server_region="));
+                Config sv2 = Config.Parse(savedIni);
+                passed += Check(fails, "rewritten file still parses with its rows", sv2.Rows.Count == 1 && sv2.Rows[0].Upgraded && sv2.Volume == 80 && sv2.ServerRegion == "na");
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };

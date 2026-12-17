@@ -62,6 +62,15 @@ even when this app is closed. If a row's countdown has drifted from what the
 game really shows, type the true time left — `10:01`, plain minutes (`90`),
 `1:23:45`, or `6d 23h` — and the row moves to it.
 
+**Your server's real raid — Server wipe…** — a clicked wipe row counts 7 days
+from *your click*, but the raid is 7 days from when the *server opened*. Join a
+server that's been up two days and the click lies by two days. Right-click →
+**Server wipe…**, pick region, type (Veterans / First-timers) and your server's
+4-digit ID, Fetch, then "Set wipe row" — the app reads your server's open time
+from metaforge.app and anchors the row to the actual raid. One Fetch per server
+hop; it remembers your server. This is the app's only network call: one GET to
+metaforge.app when you press Fetch, nothing else.
+
 ## Making it yours
 
 - **Drag** the box anywhere — the game's screen or the second monitor. It never

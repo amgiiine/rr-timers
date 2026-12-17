@@ -138,9 +138,19 @@ Keep your own notes in `[settings]` — the app rewrites the `[timer]` blocks wh
 add or remove rows. Timers survive closing the app or the PC (`RRTimers.state`, beside
 the INI); a finished timer older than 6 hours is not resurrected as READY.
 
+**Server wipe (the true anchor):** a hand-clicked wipe row counts 7 days from your
+click. Right-click the box → **Server wipe…**, pick your region, server type and
+4-digit server ID, and Fetch — the app reads your server's actual open time from
+metaforge.app's public server list and aims the wipe row at the real raid moment
+(open + 7 days). It remembers your server; one Fetch per server hop is all it
+takes. This is the app's only network call — see below.
+
 ## What it doesn't do
 
-- No network code. Nothing is sent or fetched, ever.
+- **One** outbound call exists: the Server wipe… dialog GETs
+  `metaforge.app/api/rob-run/servers` when you press Fetch — the region and type
+  you picked are the whole request. No other network, no telemetry, nothing
+  tracked or sent.
 - No microphone, no listening, no hotkeys.
 - It never opens, reads, injects into or changes the game process, its files, its
   memory or its network traffic.
