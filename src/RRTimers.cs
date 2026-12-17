@@ -37,6 +37,9 @@ namespace RRTimers
         public bool Upgraded;
         public bool Running;
         public bool Ready;
+        // set by the first click on a fired row: the alarm stops repeating but the
+        // row stays READY (the tray is still done and waiting to be collected)
+        public bool Silenced;
         public DateTime EndsUtc;
         public DateTime NextRemindUtc = DateTime.MaxValue;
 
@@ -589,6 +592,7 @@ minutes=60
             Row r = cfg.Rows[idx];
             r.Running = true;
             r.Ready = false;
+            r.Silenced = false;
             r.EndsUtc = Clock().AddSeconds(r.TotalSeconds);
             r.NextRemindUtc = DateTime.MaxValue;
             SaveState();
@@ -603,6 +607,7 @@ minutes=60
             Row r = cfg.Rows[idx];
             r.Running = false;
             r.Ready = false;
+            r.Silenced = false;
             r.NextRemindUtc = DateTime.MaxValue;
             SaveState();
             Flash(r.Name + " timer stopped");
@@ -634,6 +639,7 @@ minutes=60
                 {
                     r.Running = false;
                     r.Ready = true;
+                    r.Silenced = false;
                     r.NextRemindUtc = cfg.RemindSeconds > 0 ? now.AddSeconds(cfg.RemindSeconds) : DateTime.MaxValue;
                     SaveState();
                     FireAlert(i, true);
@@ -665,7 +671,7 @@ minutes=60
             foreach (Row r in cfg.Rows)
             {
                 if (r.Running) sb.Append(Fmt((r.EndsUtc - now).TotalSeconds));
-                else if (r.Ready) sb.Append("R").Append(blink ? "1" : "0").Append(Fmt((now - r.EndsUtc).TotalSeconds));
+                else if (r.Ready) sb.Append("R").Append(r.Silenced ? "s" : (blink ? "1" : "0")).Append(Fmt((now - r.EndsUtc).TotalSeconds));
                 else sb.Append("-");
                 sb.Append('|');
             }
@@ -768,7 +774,7 @@ minutes=60
                             if (r.Type != parts[1]) continue;
                             r.EndsUtc = new DateTime(long.Parse(v), DateTimeKind.Utc);
                             if (r.EndsUtc > now) r.Running = true;
-                            else if ((now - r.EndsUtc).TotalHours < 6) { r.Ready = true; r.NextRemindUtc = DateTime.MaxValue; }
+                            else if ((now - r.EndsUtc).TotalHours < 6) { r.Ready = true; r.NextRemindUtc = DateTime.MaxValue; r.Silenced = true; }
                         }
                     }
                 }
@@ -1164,14 +1170,31 @@ minutes=60
             Location = new Point(downLocation.X + dx, downLocation.Y + dy);
         }
 
-        // A click advances one step: an idle row starts, a READY row stops back to idle
-        // (the repeating alert goes quiet) - restarting a finished timer is the
-        // two-click stop -> start. A running row still needs a double-click so a
-        // stray click cannot reset it.
+        // Hush a fired row without losing the "done, come collect it" state:
+        // the repeating chime/voice stops and the row sits steady READY.
+        void SilenceRow(int idx)
+        {
+            Row r = cfg.Rows[idx];
+            r.Silenced = true;
+            r.NextRemindUtc = DateTime.MaxValue;
+            SaveState();
+            Flash(r.Name + " silenced");
+            lastPaintKey = "";
+            Invalidate();
+        }
+
+        // A click advances one step: an idle row starts; a fired row first silences
+        // (the row stays READY - the tray is still done), the next click stops it
+        // back to idle, and the one after starts it. A running row needs a
+        // double-click so a stray click cannot reset it.
         public void ClickRow(int idx, int clicks)
         {
             Row r = cfg.Rows[idx];
-            if (r.Ready) { StopRow(idx); return; }
+            if (r.Ready)
+            {
+                if (!r.Silenced) { SilenceRow(idx); return; }
+                StopRow(idx); return;
+            }
             if (!r.Running) { StartRow(idx); return; }
             if (clicks >= 2) StartRow(idx);
             else Flash("double-click to restart " + r.Name);
@@ -1264,9 +1287,11 @@ minutes=60
                 else if (r.Ready)
                 {
                     timeText = "READY";
-                    sub = "waiting " + Fmt((now - r.EndsUtc).TotalSeconds) + "  \u00b7  click to restart";
-                    // a plain fill: rounded arc paths render as wedges under some GDI+ stacks
-                    using (SolidBrush b = new SolidBrush(Color.FromArgb(blink ? 235 : 150, col)))
+                    sub = "waiting " + Fmt((now - r.EndsUtc).TotalSeconds) + "  \u00b7  click to " + (r.Silenced ? "stop" : "silence");
+                    // a plain fill: rounded arc paths render as wedges under some GDI+ stacks.
+                    // alerting rows blink bright; a silenced one sits at the steady shade
+                    bool lit = !r.Silenced && blink;
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(lit ? 235 : 150, col)))
                         g.FillRectangle(b, row);
                     timeCol = Color.FromArgb(12, 14, 18);
                 }
@@ -1546,7 +1571,7 @@ minutes=60
                     OverlayForm.ParseMinutesText("0") == null && OverlayForm.ParseMinutesText("-5") == null &&
                     OverlayForm.ParseMinutesText("999999") == null);
 
-                // --- click steps: idle starts, READY stops, running needs a double ---
+                // --- click steps: idle starts, READY silences then stops, running needs a double ---
                 Config ckc = Config.Parse(Config.DefaultText);
                 ckc.Path = iniPath;
                 OverlayForm cf = new OverlayForm(ckc, true);
@@ -1555,15 +1580,22 @@ minutes=60
                 passed += Check(fails, "click starts an idle row", cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Ready);
                 Clock = delegate { return t0.AddMinutes(24).AddSeconds(1); };
                 cf.OnTick();
-                passed += Check(fails, "row runs to READY", cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running);
+                int firedAtReady = cf.AlertsFired;
+                passed += Check(fails, "row runs to READY alerting", cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Silenced && firedAtReady == 1);
                 cf.ClickRow(0, 1);
-                passed += Check(fails, "click on READY stops it", !cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running);
+                passed += Check(fails, "first click on READY silences it, row stays READY",
+                    cf.cfg.Rows[0].Ready && cf.cfg.Rows[0].Silenced && !cf.cfg.Rows[0].Running && cf.cfg.Rows[0].NextRemindUtc == DateTime.MaxValue);
+                Clock = delegate { return t0.AddMinutes(24).AddSeconds(201); };   // past the +120 s remind slot
+                cf.OnTick();
+                passed += Check(fails, "a silenced row never repeats the alert", cf.AlertsFired == firedAtReady);
+                cf.ClickRow(0, 1);
+                passed += Check(fails, "second click stops it", !cf.cfg.Rows[0].Ready && !cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Silenced);
                 cf.ClickRow(0, 1);
                 DateTime cfEnd = cf.cfg.Rows[0].EndsUtc;
                 passed += Check(fails, "click after the stop starts it again", cf.cfg.Rows[0].Running && !cf.cfg.Rows[0].Ready);
                 cf.ClickRow(0, 1);
                 passed += Check(fails, "stray click on a running row changes nothing", cf.cfg.Rows[0].Running && cf.cfg.Rows[0].EndsUtc == cfEnd);
-                Clock = delegate { return t0.AddMinutes(24).AddSeconds(11); };   // so the restart's new end differs
+                Clock = delegate { return t0.AddMinutes(24).AddSeconds(211); };   // so the restart's new end differs
                 cf.ClickRow(0, 2);
                 passed += Check(fails, "double-click restarts a running row", cf.cfg.Rows[0].Running && cf.cfg.Rows[0].EndsUtc == cfEnd.AddSeconds(10));
 

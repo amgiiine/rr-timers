@@ -86,8 +86,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
 ## Using it
 
 - **Click an idle row** — starts it.
-- **READY row** — a click **stops** it: the alert goes quiet and the row sits idle.
-  Want it again? Click twice — stop, then start.
+- **READY row (alarm going)** — the first click **silences** it: the chime/voice
+  stops repeating but the row stays READY so you remember to collect. The next
+  click stops it, and the one after starts it again — silence → stop → start.
 - **Running row** — a stray single click does nothing (the status line tells you);
   **double-click** restarts.
 - **Right-click a row** — Start/Restart · Stop · **Upgraded (24 min)** (workbench rows)
