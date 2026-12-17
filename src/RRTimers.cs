@@ -31,9 +31,11 @@ namespace RRTimers
     // One station timer. The upgrade cut only applies to workbench rows.
     class Row
     {
-        public string Type = "workbench";   // workbench | freezer | meth
+        public string Type = "workbench";   // workbench | contrabench | freezer | meth
         public string Name = "Workbench";
         public double Minutes = 30;
+        public int Loads = 4;   // freezer rows: loads in this batch
+        public int Tier = 1;    // freezer rows: machine tier (4 / 6 / 8 slots)
         public bool Upgraded;
         public bool Running;
         public bool Ready;
@@ -60,9 +62,26 @@ namespace RRTimers
 
         public static double DefaultMinutes(string type)
         {
-            if (type == "freezer") return 45;
             if (type == "meth") return 60;
-            return 30;
+            return 30;   // freezer minutes are per load
+        }
+
+        // Freezer slots by machine tier, from community-measured game data.
+        public static int FreezerSlots(int tier)
+        {
+            if (tier <= 1) return 4;
+            if (tier == 2) return 6;
+            return 8;
+        }
+
+        // How many 30-minute rounds this batch needs: loads run in parallel, the rest queue.
+        public int Rounds
+        {
+            get
+            {
+                if (Type != "freezer") return 1;
+                return Math.Max(1, (int)Math.Ceiling(Loads / (double)FreezerSlots(Tier)));
+            }
         }
 
         // The upgrade cut, by type: workbench 30 -> 24, contrabench 30 -> 26.
@@ -79,10 +98,11 @@ namespace RRTimers
         {
             get
             {
+                double mins = Type == "freezer" ? Minutes * Rounds : Minutes;
                 double f = UpgradeFactor(Type);
                 if (Upgraded && f < 1.0)
-                    return Math.Max(1, Math.Round(Minutes * f));
-                return Minutes;
+                    return Math.Max(1, Math.Round(mins * f));
+                return mins;
             }
         }
 
@@ -100,7 +120,8 @@ namespace RRTimers
                 }
                 else if (EffectiveMinutes < 1) label = TotalSeconds + " seconds";
                 else label = EffectiveMinutes.ToString("0.##", CultureInfo.InvariantCulture) + " minutes";
-                if (Upgraded && Type == "workbench") label += " \u00b7 upgraded";
+                if (Type == "freezer") label += " \u00b7 " + Loads + (Loads == 1 ? " load" : " loads");
+                if (Upgraded && (Type == "workbench" || Type == "contrabench")) label += " \u00b7 upgraded";
                 return label;
             }
         }
@@ -133,6 +154,7 @@ upgraded_default=off     ; new workbench rows start upgraded (24 min instead of 
 
 ; One [timer] block per row. type= workbench, contrabench, freezer or meth.
 ; workbench rows can be upgraded=on: 30 minutes becomes 24. Contrabench: 30 becomes 26.
+; freezer: minutes= is per load; loads= and tier= set the batch (slots 4/6/8 by tier).
 
 [timer]
 type=workbench
@@ -143,7 +165,9 @@ upgraded=off
 [timer]
 type=freezer
 name=Freezer
-minutes=45
+minutes=30
+loads=4
+tier=1
 
 [timer]
 type=meth
@@ -235,6 +259,8 @@ minutes=60
                             double m = double.Parse(val, CultureInfo.InvariantCulture);
                             if (m > 0) cur.Minutes = Math.Min(24.0 * 60, m);
                         }
+                        else if (key == "loads") { int n = int.Parse(val); if (n > 0) cur.Loads = Math.Min(24, n); }
+                        else if (key == "tier") { int t = int.Parse(val); if (t >= 1 && t <= 3) cur.Tier = t; }
                         else if (key == "upgraded") cur.Upgraded = On(val);
                     }
                     else if (inSettings)
@@ -275,8 +301,8 @@ minutes=60
         {
             List<Row> rows = new List<Row>();
             rows.Add(new Row());
-            Row f = new Row(); f.Type = "freezer"; f.Name = "Freezer"; f.Minutes = 45; rows.Add(f);
-            Row m = new Row(); m.Type = "meth"; m.Name = "Meth cook"; m.Minutes = 60; rows.Add(m);
+            Row f = new Row(); f.Type = "freezer"; f.Name = "Freezer"; f.Minutes = Row.DefaultMinutes("freezer"); rows.Add(f);
+            Row m = new Row(); m.Type = "meth"; m.Name = "Meth cook"; m.Minutes = Row.DefaultMinutes("meth"); rows.Add(m);
             return rows;
         }
 
@@ -303,6 +329,11 @@ minutes=60
                 sb.AppendLine("type=" + r.Type);
                 sb.AppendLine("name=" + r.Name);
                 sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
+                if (r.Type == "freezer")
+                {
+                    sb.AppendLine("loads=" + r.Loads);
+                    sb.AppendLine("tier=" + r.Tier);
+                }
                 if (r.Type == "workbench" || r.Type == "contrabench") sb.AppendLine("upgraded=" + (r.Upgraded ? "on" : "off"));
                 sb.AppendLine();
             }
@@ -859,6 +890,31 @@ minutes=60
                 up.Click += delegate { ToggleUpgraded(idx); };
                 menuRows.Items.Add(up);
             }
+            if (r.Type == "freezer")
+            {
+                // loads run in parallel across the tier's slots; the timer is rounds x per-load minutes
+                ToolStripMenuItem ld = new ToolStripMenuItem("Loads: " + r.Loads);
+                int[] loadChoices = new int[] { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16 };
+                foreach (int n in loadChoices)
+                {
+                    ToolStripMenuItem it = new ToolStripMenuItem(n + (n == 1 ? " load" : " loads"));
+                    it.Checked = r.Loads == n;
+                    int ln = n;
+                    it.Click += delegate { r.Loads = ln; SaveRowsIni(); Flash(r.Name + ": " + ln + " loads, " + r.DurationLabel); lastPaintKey = ""; Invalidate(); };
+                    ld.DropDown.Items.Add(it);
+                }
+                menuRows.Items.Add(ld);
+                ToolStripMenuItem tr = new ToolStripMenuItem("Tier: " + r.Tier + " (" + Row.FreezerSlots(r.Tier) + " slots)");
+                for (int t = 1; t <= 3; t++)
+                {
+                    ToolStripMenuItem it = new ToolStripMenuItem("Tier " + t + " (" + Row.FreezerSlots(t) + " slots)");
+                    it.Checked = r.Tier == t;
+                    int tn = t;
+                    it.Click += delegate { r.Tier = tn; SaveRowsIni(); Flash(r.Name + " tier " + tn + " (" + Row.FreezerSlots(tn) + " slots), " + r.DurationLabel); lastPaintKey = ""; Invalidate(); };
+                    tr.DropDown.Items.Add(it);
+                }
+                menuRows.Items.Add(tr);
+            }
             menuRows.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem rem = new ToolStripMenuItem("Remove " + r.Name);
             rem.Enabled = cfg.Rows.Count > 1;
@@ -1093,7 +1149,7 @@ minutes=60
             Config d = Config.Parse("");
             passed += Check(fails, "empty text gives 3 rows", d.Rows.Count == 3);
             passed += Check(fails, "row 1 workbench 30", d.Rows[0].Type == "workbench" && d.Rows[0].Minutes == 30 && d.Rows[0].Name == "Workbench");
-            passed += Check(fails, "row 2 freezer 45", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 45 && d.Rows[1].Name == "Freezer");
+            passed += Check(fails, "row 2 freezer 30 per load, 4 loads tier 1", d.Rows[1].Type == "freezer" && d.Rows[1].Minutes == 30 && d.Rows[1].Loads == 4 && d.Rows[1].Tier == 1 && d.Rows[1].Name == "Freezer");
             passed += Check(fails, "row 3 meth 60", d.Rows[2].Type == "meth" && d.Rows[2].Minutes == 60 && d.Rows[2].Name == "Meth cook");
             passed += Check(fails, "settings defaults", d.Volume == 100 && d.Voice && d.RemindSeconds == 120 && d.Opacity == 92 && d.TopMost && !d.UpgradedDefault);
 
@@ -1121,6 +1177,20 @@ minutes=60
             passed += Check(fails, "workbench upgraded 24", w.EffectiveMinutes == 24 && w.TotalSeconds == 1440);
             Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 45; fz.Upgraded = true;
             passed += Check(fails, "freezer ignores the upgrade flag", fz.EffectiveMinutes == 45);
+
+            // --- freezer loads x tier: loads freeze in parallel, extras queue as more rounds ---
+            Row fzr = new Row(); fzr.Type = "freezer"; fzr.Minutes = 30;
+            passed += Check(fails, "freezer 4 loads tier 1 is one 30 min round", fzr.EffectiveMinutes == 30 && fzr.Rounds == 1);
+            fzr.Loads = 8;
+            passed += Check(fails, "freezer 8 loads tier 1 (4 slots) is two rounds", fzr.EffectiveMinutes == 60 && fzr.Rounds == 2);
+            fzr.Tier = 2;
+            passed += Check(fails, "freezer 8 loads tier 2 (6 slots) is still two rounds", fzr.EffectiveMinutes == 60);
+            fzr.Loads = 6;
+            passed += Check(fails, "freezer 6 loads tier 2 fits one round", fzr.EffectiveMinutes == 30);
+            fzr.Tier = 3; fzr.Loads = 9;
+            passed += Check(fails, "freezer 9 loads tier 3 (8 slots) is two rounds", fzr.EffectiveMinutes == 60);
+            Config ft = Config.Parse("[timer]\ntype=freezer\nloads=6\ntier=2\n");
+            passed += Check(fails, "freezer loads and tier survive the ini round-trip", ft.Rows[0].Loads == 6 && ft.Rows[0].Tier == 2 && ft.Rows[0].EffectiveMinutes == 30);
             Row mt = new Row(); mt.Type = "meth"; mt.Minutes = 60;
             passed += Check(fails, "meth 60", mt.EffectiveMinutes == 60 && mt.TotalSeconds == 3600);
 

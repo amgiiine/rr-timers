@@ -8,8 +8,12 @@ game — just the box.
 |---|---|---|
 | Workbench | 30 min | **24 min** (toggle) |
 | Contrabench | 30 min | **26 min** (toggle) |
-| Freezer | 45 min | — |
+| Freezer | 30 min **per load** | — |
 | Meth cook | 60 min | — |
+
+Freezer rows carry a **load count** and a **tier** (slots 4 / 6 / 8): loads freeze in
+parallel, extras queue, so the timer is rounds × per-load minutes. Set both in the
+row's right-click menu.
 
 Add as many rows as you run benches/houses — each keeps its own countdown.
 
