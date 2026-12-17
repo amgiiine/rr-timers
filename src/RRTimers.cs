@@ -386,6 +386,7 @@ minutes=60
         // the self-test replaces this to walk time by hand; everything reads it, never DateTime.UtcNow directly
         public static Func<DateTime> Clock = delegate { return DateTime.UtcNow; };
         public bool Silent;   // self-test: no sound, no speech
+        public bool NoTray;   // self-test: mono's NotifyIcon finalizer crashes a headless exit
 
         // drag / click
         bool mouseDown, dragged;
@@ -394,9 +395,15 @@ minutes=60
 
         const int W = 292, PAD = 10, ROW = 52, STATUS = 24;
 
-        public OverlayForm(Config c)
+        public OverlayForm(Config c) : this(c, false) { }
+
+        // selftest forms pass true: no tray (mono's NotifyIcon finalizer crashes a headless
+        // exit), no sound. Flags must be in hand during the constructor - the tray is built there.
+        public OverlayForm(Config c, bool selftest)
         {
             cfg = c;
+            Silent = selftest;
+            NoTray = selftest;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -422,6 +429,7 @@ minutes=60
 
             try
             {
+                if (NoTray) throw new InvalidOperationException(); // self-test: no tray at all
                 tray = new NotifyIcon();
                 tray.Icon = SystemIcons.Application;
                 tray.Text = "RR Timers";
@@ -913,6 +921,16 @@ minutes=60
             return p;
         }
 
+        // the time column is as wide as the widest thing it ever shows, measured in the
+        // real font - "READY" and an hours-long countdown are both wider than "44:30"
+        static float TimeColumn(Graphics g, Font timeFont)
+        {
+            float w = g.MeasureString("READY", timeFont).Width;
+            float hours = g.MeasureString("1:23:45", timeFont).Width;
+            if (hours > w) w = hours;
+            return w;
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Render(e.Graphics, Clock());
@@ -957,9 +975,9 @@ minutes=60
                 {
                     timeText = "READY";
                     sub = "waiting " + Fmt((now - r.EndsUtc).TotalSeconds) + "  \u00b7  click to restart";
-                    using (GraphicsPath p = Round(row, Px(7)))
+                    // a plain fill: rounded arc paths render as wedges under some GDI+ stacks
                     using (SolidBrush b = new SolidBrush(Color.FromArgb(blink ? 235 : 150, col)))
-                        g.FillPath(b, p);
+                        g.FillRectangle(b, row);
                     timeCol = Color.FromArgb(12, 14, 18);
                 }
                 else
@@ -973,9 +991,11 @@ minutes=60
                 Color subCol = r.Ready ? Color.FromArgb(30, 34, 40) : dim;
                 bool hot = hoverRow == i;
 
-                RectangleF nameRect = new RectangleF(row.X + Px(8), top + Px(3), row.Width - Px(16), Px(20));
-                RectangleF subRect = new RectangleF(row.X + Px(9), top + Px(22), row.Width - Px(18), Px(16));
-                RectangleF timeRect = new RectangleF(row.Right - Px(76), top, Px(70), Px(ROW) - Px(12));
+                float timeW = TimeColumn(g, fTime) + Px(4);
+                RectangleF nameRect = new RectangleF(row.X + Px(8), top + Px(3), row.Width - timeW - Px(16), Px(20));
+                // the sub line stops short of the time column, so a long sub never collides with it
+                RectangleF subRect = new RectangleF(row.X + Px(9), top + Px(22), row.Width - timeW - Px(18), Px(16));
+                RectangleF timeRect = new RectangleF(row.Right - timeW, top, timeW, Px(ROW) - Px(12));
                 using (SolidBrush b = new SolidBrush(nameCol)) g.DrawString(r.Name.ToUpperInvariant(), fName, b, nameRect, left);
                 using (SolidBrush b = new SolidBrush(subCol)) g.DrawString(sub, fSub, b, subRect, left);
                 using (SolidBrush b = new SolidBrush(timeCol)) g.DrawString(timeText, fTime, b, timeRect, right);
@@ -1021,11 +1041,13 @@ minutes=60
 
         static int PxOf(OverlayForm f, int v) { return (int)Math.Round(v * f.DPI); }
 
-        void Shot(string path, DateTime now)
+        // takes the form explicitly: a bare Shot() inside SelfTest would render the outer
+        // selftest form instead of the fixture (the bug that made three identical PNGs)
+        static void Shot(OverlayForm f, string path, DateTime now)
         {
-            using (Bitmap bmp = new Bitmap(Width, Height))
+            using (Bitmap bmp = new Bitmap(f.Width, f.Height))
             {
-                using (Graphics g = Graphics.FromImage(bmp)) Render(g, now);
+                using (Graphics g = Graphics.FromImage(bmp)) f.Render(g, now);
                 bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
             }
         }
@@ -1076,8 +1098,7 @@ minutes=60
             DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
             Config ec = Config.Parse("");
             ec.Path = iniPath;
-            OverlayForm ef = new OverlayForm(ec);
-            ef.Silent = true;
+            OverlayForm ef = new OverlayForm(ec, true);
             Clock = delegate { return t0; };
             try
             {
@@ -1103,8 +1124,7 @@ minutes=60
                 // once mode
                 Config oc = Config.Parse("[settings]\nremind_every_seconds=0\n");
                 oc.Path = iniPath;
-                OverlayForm of2 = new OverlayForm(oc);
-                of2.Silent = true;
+                OverlayForm of2 = new OverlayForm(oc, true);
                 Clock = delegate { return t0; };
                 of2.StartRow(0);
                 Clock = delegate { return t0.AddMinutes(30).AddSeconds(1); };
@@ -1117,14 +1137,18 @@ minutes=60
                 // remind floor: remind=10 still waits at least 15 s between repeats
                 Config fc = Config.Parse("[settings]\nremind_every_seconds=10\n");
                 fc.Path = iniPath;
-                OverlayForm ff = new OverlayForm(fc);
-                ff.Silent = true;
+                OverlayForm ff = new OverlayForm(fc, true);
                 Clock = delegate { return t0; };
                 ff.StartRow(0);
                 Clock = delegate { return t0.AddMinutes(45).AddSeconds(1); };
                 ff.OnTick();
                 DateTime fr = ff.cfg.Rows[0].NextRemindUtc;
-                passed += Check(fails, "remind floor is 15 s", fr == t0.AddMinutes(45).AddSeconds(16));
+                // the first remind waits the full setting (10 s); the 15 s floor is for re-arms
+                passed += Check(fails, "first remind waits the setting (got " + fr.ToString("O") + ", want " + t0.AddMinutes(45).AddSeconds(11).ToString("O") + ")", fr == t0.AddMinutes(45).AddSeconds(11));
+                Clock = delegate { return fr; };
+                ff.OnTick();
+                DateTime fr2 = ff.cfg.Rows[0].NextRemindUtc;
+                passed += Check(fails, "re-arms respect the 15 s floor (got " + fr2.ToString("O") + ", want " + fr.AddSeconds(15).ToString("O") + ")", fr2 == fr.AddSeconds(15));
                 int ffcount = ff.AlertsFired;
 
                 // --- state round-trip ---
@@ -1135,11 +1159,12 @@ minutes=60
                 ef.SaveState();
                 Config lc = Config.Parse(Config.DefaultText);
                 lc.Path = iniPath;
-                OverlayForm lf = new OverlayForm(lc);
-                lf.Silent = true;
+                OverlayForm lf = new OverlayForm(lc, true);
                 lf.LoadState();
                 passed += Check(fails, "state restores a running freezer", lf.cfg.Rows[1].Running && lf.cfg.Rows[1].EndsUtc == t1.AddMinutes(45));
-                passed += Check(fails, "state restores the ready workbench", lf.cfg.Rows[0].Ready);
+                // the load clock sits at t1, before row 0's end: the loader correctly
+                // restores it as still running, with the exact saved instant
+                passed += Check(fails, "state restores the running workbench with its end", lf.cfg.Rows[0].Running && lf.cfg.Rows[0].EndsUtc == t0.AddMinutes(24));
 
                 // --- geometry ---
                 passed += Check(fails, "RowAt finds each row", ef.RowAt(new Point(10, PxOf(ef, PAD))) == 0 && ef.RowAt(new Point(10, PxOf(ef, PAD + ROW - 1))) == 0 && ef.RowAt(new Point(10, PxOf(ef, PAD + ROW))) == 1);
@@ -1154,15 +1179,15 @@ minutes=60
                 ef.cfg.Rows[1].Running = true; ef.cfg.Rows[1].Ready = false; ef.cfg.Rows[1].EndsUtc = t0.AddSeconds(44 * 60 + 30);
                 ef.cfg.Rows[2].Running = false; ef.cfg.Rows[2].Ready = true; ef.cfg.Rows[2].EndsUtc = t0.AddSeconds(-75);
                 ef.blink = true;
-                Shot(System.IO.Path.Combine(outDir, "overlay_mixed.png"), t0);
+                Shot(ef, System.IO.Path.Combine(outDir, "overlay_mixed.png"), t0);
 
                 ef.cfg.Rows[1].Running = false; ef.cfg.Rows[2].Ready = false;
-                Shot(System.IO.Path.Combine(outDir, "overlay_idle_upgraded.png"), t0);
+                Shot(ef, System.IO.Path.Combine(outDir, "overlay_idle_upgraded.png"), t0);
 
                 ef.cfg.Rows[0].Running = true; ef.cfg.Rows[0].EndsUtc = t0.AddMinutes(24);
                 ef.cfg.Rows[1].Running = true; ef.cfg.Rows[1].EndsUtc = t0.AddMinutes(44);
                 ef.cfg.Rows[2].Running = true; ef.cfg.Rows[2].EndsUtc = t0.AddSeconds(3599);
-                Shot(System.IO.Path.Combine(outDir, "overlay_running.png"), t0);
+                Shot(ef, System.IO.Path.Combine(outDir, "overlay_running.png"), t0);
 
                 logLines.Add("checks passed: " + passed);
                 logLines.Add("alerts fired during engine tests: " + (ef.AlertsFired + of2count + ffcount));
@@ -1195,7 +1220,7 @@ minutes=60
             if (args.Length >= 2 && args[0] == "--selftest")
             {
                 int rc;
-                using (OverlayForm f = new OverlayForm(Config.Parse(Config.DefaultText)))
+                using (OverlayForm f = new OverlayForm(Config.Parse(Config.DefaultText), true))
                 {
                     rc = f.SelfTest(args[1]);
                 }
