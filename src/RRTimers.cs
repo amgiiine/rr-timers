@@ -531,6 +531,22 @@ minutes=60
 
         System.Windows.Forms.Timer tick;
         NotifyIcon tray;
+
+        // The app's stopwatch icon: embedded in the exe as a resource (see build.ps1
+        // /resource) for the tray, with the extracted exe icon as fallback so a
+        // resource-less build still shows something.
+        static Icon LoadAppIcon()
+        {
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("RRTimers.rr.ico"))
+                    if (s != null) return new Icon(s);
+            }
+            catch { }
+            try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { }
+            return SystemIcons.Application;
+        }
         ContextMenuStrip trayMenu;
         Font fName, fTime, fSub, fStatus;
         int hoverRow = -1;
@@ -569,6 +585,7 @@ minutes=60
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(17, 19, 24);
             Text = "RR Timers";
+            try { Icon = LoadAppIcon(); } catch { }   // alt-tab / anywhere a form icon shows
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
@@ -591,7 +608,7 @@ minutes=60
             {
                 if (NoTray) throw new InvalidOperationException(); // self-test: no tray at all
                 tray = new NotifyIcon();
-                tray.Icon = SystemIcons.Application;
+                tray.Icon = LoadAppIcon();
                 tray.Text = "RR Timers";
                 tray.ContextMenuStrip = trayMenu;
                 tray.Visible = true;

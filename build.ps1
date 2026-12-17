@@ -16,6 +16,7 @@ if (-not $speech) { throw "No System.Speech.dll found. Enable .NET Framework 4.8
 
 $out = Join-Path $dist "RRTimers.exe"
 & "$fw\csc.exe" /nologo /target:winexe /optimize+ /platform:anycpu "/out:$out" `
+    "/win32icon:$(Join-Path $root 'assets\rr.ico')" "/resource:$(Join-Path $root 'assets\rr.ico'),RRTimers.rr.ico" `
     "/r:$($speech.FullName)" /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $root "src\RRTimers.cs")
 if ($LASTEXITCODE -ne 0) { throw "compile failed" }
 Write-Host ("built: " + $out + "  (" + [math]::Round((Get-Item $out).Length / 1KB) + " KB)")
