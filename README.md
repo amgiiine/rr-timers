@@ -62,7 +62,7 @@ boosted grow table, 10080 for a week), and the INI takes odd values like 17.5 to
 **Re-syncing with the game:** the game keeps its station timers even when this app is
 closed. If a row's countdown drifts from reality, right-click the running row →
 **Set remaining…** and type what the game really has left — `10:01`, plain minutes
-(`90`), or `1:23:45`.
+(`90`), `1:23:45`, or `6d 23h`.
 
 Add as many rows as you run benches/houses — each keeps its own countdown.
 

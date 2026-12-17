@@ -59,8 +59,8 @@ fight never resets a cook.
 
 **Set remaining…** is the re-sync tool: the game keeps its own station timers
 even when this app is closed. If a row's countdown has drifted from what the
-game really shows, type the true time left — `10:01`, plain minutes (`90`), or
-`1:23:45` — and the row moves to it.
+game really shows, type the true time left — `10:01`, plain minutes (`90`),
+`1:23:45`, or `6d 23h` — and the row moves to it.
 
 ## Making it yours
 

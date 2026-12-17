@@ -671,6 +671,10 @@ minutes=60
         static string Fmt(double seconds)
         {
             int sec = (int)Math.Ceiling(Math.Max(0, seconds));
+            int d = sec / 86400;
+            // a day or more reads as "6d 23h", not "167:59:51" - nobody counts a
+            // raid countdown in hours
+            if (d >= 1) return d + "d " + ((sec % 86400) / 3600) + "h";
             int h = sec / 3600, m = (sec % 3600) / 60, ss = sec % 60;
             if (h > 0) return h + ":" + m.ToString("00") + ":" + ss.ToString("00");
             return m + ":" + ss.ToString("00");
@@ -957,7 +961,7 @@ minutes=60
                 d.ShowInTaskbar = false;
                 d.TopMost = true;
 
-                Label l = new Label { Text = "Time left on " + r.Name + " (mm:ss, or minutes):", AutoSize = true, Location = new Point(Px(10), Px(10)) };
+                Label l = new Label { Text = "Time left on " + r.Name + " (mm:ss, minutes, or 6d 23h):", AutoSize = true, Location = new Point(Px(10), Px(10)) };
                 TextBox tb = new TextBox { Location = new Point(Px(10), Px(36)), Width = Px(130), Text = Fmt((r.EndsUtc - Clock()).TotalSeconds) };
                 Button ok = new Button { Text = "Set", Location = new Point(Px(155), Px(34)), DialogResult = DialogResult.OK };
                 Button cancel = new Button { Text = "Cancel", Location = new Point(Px(10), Px(70)), DialogResult = DialogResult.Cancel };
@@ -988,8 +992,10 @@ minutes=60
             }
         }
 
-        // "10:01" = 601 s, "90" = 90 minutes, "1:23:45" = 5025 s. Minutes and seconds
-        // must stay under 60 when a colon is present; anything unreadable is null.
+        // "10:01" = 601 s, "90" = 90 minutes, "1:23:45" = 5025 s, "6d 23h" = 592200 s.
+        // Without a colon, tokens may carry a unit (d/h/m/s); a bare number is minutes,
+        // as before. Minutes and seconds must stay under 60 when a colon is present;
+        // anything unreadable is null.
         public static double? ParseRemaining(string s)
         {
             s = (s ?? "").Trim();
@@ -999,8 +1005,35 @@ minutes=60
             {
                 if (parts.Length == 1)
                 {
-                    double mins = double.Parse(parts[0], CultureInfo.InvariantCulture);
-                    return mins > 0 ? mins * 60.0 : (double?)null;
+                    double total = 0.0;
+                    foreach (string tokRaw in parts[0].Split(' ', '\t'))
+                    {
+                        string t = tokRaw.Trim();
+                        if (t.Length == 0) return null;
+                        char last = t[t.Length - 1];
+                        double mult;
+                        string numStr;
+                        if ((last >= 'a' && last <= 'z') || (last >= 'A' && last <= 'Z'))
+                        {
+                            char l = char.ToLowerInvariant(last);
+                            if (l == 'd') mult = 86400.0;
+                            else if (l == 'h') mult = 3600.0;
+                            else if (l == 'm') mult = 60.0;
+                            else if (l == 's') mult = 1.0;
+                            else return null;
+                            numStr = t.Substring(0, t.Length - 1);
+                        }
+                        else
+                        {
+                            mult = 60.0;   // a bare number is minutes, as it always was
+                            numStr = t;
+                        }
+                        if (numStr.Length == 0) return null;
+                        double v = double.Parse(numStr, CultureInfo.InvariantCulture);
+                        if (v < 0) return null;
+                        total += v * mult;
+                    }
+                    return total > 0 ? total : (double?)null;
                 }
                 if (parts.Length == 2 || parts.Length == 3)
                 {
@@ -1252,6 +1285,8 @@ minutes=60
             float w = g.MeasureString("READY", timeFont).Width;
             float hours = g.MeasureString("1:23:45", timeFont).Width;
             if (hours > w) w = hours;
+            float days = g.MeasureString("23d 23h", timeFont).Width;
+            if (days > w) w = days;
             return w;
         }
 
@@ -1625,6 +1660,16 @@ minutes=60
                 passed += Check(fails, "second tray at 30 min left", Row.MethTraysOut(1800, 3600) == 2);
                 passed += Check(fails, "third tray at 15 min left", Row.MethTraysOut(900, 3600) == 3);
                 passed += Check(fails, "the fourth tray is the READY chime, not a tag", Row.MethTraysOut(0, 3600) == 3);
+
+                // --- day-scale countdowns read as days, and parse back ---
+                passed += Check(fails, "wipe countdown reads 6d 23h", OverlayForm.Fmt(6 * 86400.0 + 23 * 3600.0 + 59 * 60.0 + 51.0) == "6d 23h");
+                passed += Check(fails, "exactly one day reads 1d 0h", OverlayForm.Fmt(86400.0) == "1d 0h");
+                passed += Check(fails, "just under a day still reads clock", OverlayForm.Fmt(86399.0) == "23:59:59");
+                passed += Check(fails, "6d 23h parses back", OverlayForm.ParseRemaining("6d 23h") == 6 * 86400.0 + 23 * 3600.0);
+                passed += Check(fails, "bare 6d parses to six days", OverlayForm.ParseRemaining("6d") == 6 * 86400.0);
+                passed += Check(fails, "mixed units parse", OverlayForm.ParseRemaining("2h 30m") == 9000.0);
+                passed += Check(fails, "units with minutes still parse", OverlayForm.ParseRemaining("6d 23h 45m") == 6 * 86400.0 + 23 * 3600.0 + 2700.0);
+                passed += Check(fails, "junk unit is null", OverlayForm.ParseRemaining("6x") == null && OverlayForm.ParseRemaining("d") == null);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
