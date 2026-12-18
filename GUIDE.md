@@ -29,7 +29,7 @@ measured in game (details in the README's provenance notes).
 | Tax batch | 60 min | — | community number; recalibrate to your own van |
 | Wipe raid | 7 days | — | start it when the server opens; chimes at the raid |
 | Reagents | counter | — | click **+1** when you stock up, right-click **−1** when you use one — at zero it says *time to pick some up* |
-| Grow table 1–4 | 6 plants | — | click to add a plant, right-click to take one out — shows `2/6`; 4 tables max |
+| Grow table 1–8 | 6 plants | — | click to add a plant, right-click to take one out — shows `2/6`; 8 tables max |
 | Custom | your choice | — | Minutes → Other… takes any value (52.8, 10080, …) |
 
 ## The click language

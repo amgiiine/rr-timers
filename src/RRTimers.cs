@@ -1055,7 +1055,7 @@ minutes=60
             {
                 int have = 0;
                 foreach (Row o in cfg.Rows) if (o.Type == "plants") have++;
-                if (have >= 4) { Flash("4 grow tables max"); return; }
+                if (have >= 8) { Flash("8 grow tables max"); return; }
             }
             Row r = new Row();
             r.Type = type;
@@ -1139,7 +1139,7 @@ minutes=60
             more.DropDownItems.Add("Wipe raid (7 days)", null, delegate { AddRow("wipe"); });
             more.DropDownItems.Add(new ToolStripSeparator());
             more.DropDownItems.Add("Reagent counter (click +, right-click -)", null, delegate { AddRow("reagents"); });
-            more.DropDownItems.Add("Grow table tracker (6 plants, max 4 tables)", null, delegate { AddRow("plants"); });
+            more.DropDownItems.Add("Grow table tracker (6 plants, max 8 tables)", null, delegate { AddRow("plants"); });
             m.Items.Add(more);
             m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
@@ -2182,9 +2182,9 @@ minutes=60
                 Config ccRt = Config.Parse(cf2.cfg.BuildIni());
                 passed += Check(fails, "counts survive the ini round-trip", ccRt.Rows[1].Count == 0 && ccRt.Rows[3].Count == 6);
                 passed += Check(fails, "count above the cap clamps on parse", Config.Parse("[timer]\ntype=plants\ncount=9\n").Rows[0].Count == 6);
-                for (int k = 0; k < 6; k++) cf2.AddRow("plants");
+                for (int k = 0; k < 10; k++) cf2.AddRow("plants");
                 int plants = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plants++;
-                passed += Check(fails, "grow tables cap at four rows", plants == 4);
+                passed += Check(fails, "grow tables cap at eight rows", plants == 8);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
