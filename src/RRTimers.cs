@@ -1055,7 +1055,7 @@ minutes=60
             {
                 int have = 0;
                 foreach (Row o in cfg.Rows) if (o.Type == "plants") have++;
-                if (have >= 8) { Flash("8 grow tables max"); return; }
+                if (have >= 6) { Flash("6 grow tables max"); return; }
             }
             Row r = new Row();
             r.Type = type;
@@ -1139,7 +1139,7 @@ minutes=60
             more.DropDownItems.Add("Wipe raid (7 days)", null, delegate { AddRow("wipe"); });
             more.DropDownItems.Add(new ToolStripSeparator());
             more.DropDownItems.Add("Reagent counter (click +, right-click -)", null, delegate { AddRow("reagents"); });
-            more.DropDownItems.Add("Grow table tracker (6 plants, max 8 tables)", null, delegate { AddRow("plants"); });
+            more.DropDownItems.Add("Grow table tracker (6 plants, max 6 tables)", null, delegate { AddRow("plants"); });
             m.Items.Add(more);
             m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
@@ -2184,7 +2184,7 @@ minutes=60
                 passed += Check(fails, "count above the cap clamps on parse", Config.Parse("[timer]\ntype=plants\ncount=9\n").Rows[0].Count == 6);
                 for (int k = 0; k < 10; k++) cf2.AddRow("plants");
                 int plants = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plants++;
-                passed += Check(fails, "grow tables cap at eight rows", plants == 8);
+                passed += Check(fails, "grow tables cap at six rows", plants == 6);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
