@@ -1127,11 +1127,11 @@ minutes=60
         {
             m.Items.Add("Add Workbench", null, delegate { AddRow("workbench"); });
             m.Items.Add("Add Contrabench", null, delegate { AddRow("contrabench"); });
-            m.Items.Add("Add Freezer", null, delegate { AddRow("freezer"); });
-            m.Items.Add("Add Meth cook", null, delegate { AddRow("meth"); });
-            // the researched rows live one level down so the top menu stays short
+            m.Items.Add("Add Grow table", null, delegate { AddRow("grow"); });
+            // everything else lives one level down so the top menu stays short
             ToolStripMenuItem more = new ToolStripMenuItem("Add more");
-            more.DropDownItems.Add("Grow table (60 min)", null, delegate { AddRow("grow"); });
+            more.DropDownItems.Add("Freezer (60 min)", null, delegate { AddRow("freezer"); });
+            more.DropDownItems.Add("Meth cook (60 min)", null, delegate { AddRow("meth"); });
             more.DropDownItems.Add("Crate open (15 min)", null, delegate { AddRow("crate"); });
             more.DropDownItems.Add("Safe open (60 min)", null, delegate { AddRow("safe"); });
             more.DropDownItems.Add("Looty Bay (35 min)", null, delegate { AddRow("city"); });

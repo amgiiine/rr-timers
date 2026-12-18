@@ -124,9 +124,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
 - **Right-click a row** — Start/Restart · Stop · **Mods** (tick the speedup items
   installed on that station — the row's time follows, applied at the *next* start,
   never mid-cycle) · Reactor tier (meth) · Minutes · Remove.
-- **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Freezer / Add Meth
-  cook · **Add more** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
-  raid) · Add Custom timer · Reset all · Always on top · Voice alerts · Remind every ·
+- **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Grow table ·
+  **Add more** (Freezer, Meth cook, Crate open, Safe open, Looty Bay, Tax batch,
+  Wipe raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all · Always on top · Voice alerts · Remind every ·
   Opacity · Edit settings · Reload · Exit.
 - **Drag the box** to wherever you want it (that's on the game's screen or your second
   monitor — it never steals focus from the game either way).

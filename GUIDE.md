@@ -62,9 +62,9 @@ with everything else.
   Label Printer, Evaporator, Refrigerant, Fan, Pump, UV — the row's time follows,
   applied at the next start) · Reactor tier (meth) · Minutes (a list, plus
   **Other…** for any value) · Remove.
-- **Anywhere else**: Add Workbench / Contrabench / Freezer / Meth cook ·
-  **Add more ▸** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
-  raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all timers ·
+- **Anywhere else**: Add Workbench / Contrabench / Grow table ·
+  **Add more ▸** (Freezer, Meth cook, Crate open, Safe open, Looty Bay, Tax batch,
+  Wipe raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all timers ·
   Always on top · Voice alerts · Remind every · Opacity · Edit settings · Server
   wipe… · Reload settings · Hide · Exit.
 
