@@ -40,6 +40,8 @@ namespace RRTimers
         public double Minutes = 30;
         public bool Running;
         public bool Ready;
+        // counters (reagents backlog, grow-table plants): click +1, right-click -1
+        public int Count;
         // the in-game speedup items installed on this station (ids from ModsFor);
         // empty = bare station
         public List<string> Mods = new List<string>();
@@ -132,11 +134,24 @@ namespace RRTimers
             if (type == "freezer") return "Freezer";
             if (type == "grow") return "Grow table";
             if (type == "meth") return "Meth cook";
+            if (type == "plants") return "Grow table";
+            if (type == "reagents") return "Reagents";
             if (type == "safe") return "Safe open";
             if (type == "tax") return "Tax batch";
             if (type == "wipe") return "Wipe raid";
             if (type == "city") return "Looty Bay";
             return "Workbench";
+        }
+
+        public static bool IsCounter(string type)
+        {
+            return type == "reagents" || type == "plants";
+        }
+
+        // grow tables hold 6 plants; the reagent backlog is unbounded
+        public static int CounterMax(string type)
+        {
+            return type == "plants" ? 6 : 0;
         }
 
         // Defaults for the researched rows (timers-report, 2026-12-16):
@@ -150,6 +165,7 @@ namespace RRTimers
         //   wipe 10080 - the raid lands 7 days after a server opens
         public static double DefaultMinutes(string type)
         {
+            if (IsCounter(type)) return 0;   // counters have no duration
             if (type == "crate") return 15;
             // game's own startup balance data: a concentrate freezes in 10 charge
             // points and the freezer ticks every 360,000 ms = 6 min -> 60 min.
@@ -364,6 +380,11 @@ minutes=60
                             // 31 days covers the 7-day wipe row and everything shorter
                             if (m > 0) cur.Minutes = Math.Min(31.0 * 1440, m);
                         }
+                        else if (key == "count")
+                        {
+                            int n;
+                            if (int.TryParse(val, out n)) cur.Count = Math.Max(0, n);
+                        }
                         else if (key == "upgraded") cur.LegacyUpgraded = On(val);
                         else if (key == "mods")
                         {
@@ -393,6 +414,12 @@ minutes=60
             {
                 if (String.IsNullOrEmpty(r.Name)) r.Name = Row.DefaultName(r.Type);
                 if (r.Minutes <= 0) r.Minutes = Row.DefaultMinutes(r.Type);
+                if (Row.IsCounter(r.Type))
+                {
+                    r.Running = false; r.Ready = false; r.Silenced = false;
+                    int cap = Row.CounterMax(r.Type);
+                    if (cap > 0) r.Count = Math.Min(cap, r.Count);
+                }
                 // mods must belong to this station type, no duplicates, and one per
                 // slot group (first listed wins)
                 List<string> ok = new List<string>();
@@ -442,7 +469,8 @@ minutes=60
             if (type == "city") return 7;
             if (type == "tax") return 8;
             if (type == "wipe") return 9;
-            if (type == "custom") return 10;
+            if (Row.IsCounter(type)) return 10;
+            if (type == "custom") return 11;
             return 0;
         }
 
@@ -450,7 +478,7 @@ minutes=60
         {
             return t == "workbench" || t == "contrabench" || t == "freezer" || t == "meth"
                 || t == "grow" || t == "crate" || t == "safe" || t == "city" || t == "tax"
-                || t == "wipe" || t == "custom";
+                || t == "wipe" || t == "custom" || t == "reagents" || t == "plants";
         }
 
         public static List<Row> DefaultRows()
@@ -486,6 +514,12 @@ minutes=60
                 sb.AppendLine("[timer]");
                 sb.AppendLine("type=" + r.Type);
                 sb.AppendLine("name=" + r.Name);
+                if (Row.IsCounter(r.Type))
+                {
+                    sb.AppendLine("count=" + r.Count);
+                    sb.AppendLine();
+                    continue;
+                }
                 sb.AppendLine("minutes=" + r.Minutes.ToString("0.##", CultureInfo.InvariantCulture));
                 if (r.Mods.Count > 0) sb.AppendLine("mods=" + string.Join(",", r.Mods.ToArray()));
                 sb.AppendLine();
@@ -851,7 +885,8 @@ minutes=60
             StringBuilder sb = new StringBuilder();
             foreach (Row r in cfg.Rows)
             {
-                if (r.Running) sb.Append(Fmt((r.EndsUtc - now).TotalSeconds));
+                if (Row.IsCounter(r.Type)) sb.Append("C").Append(r.Count);
+                else if (r.Running) sb.Append(Fmt((r.EndsUtc - now).TotalSeconds));
                 else if (r.Ready) sb.Append("R").Append(r.Silenced ? "s" : (blink ? "1" : "0")).Append(Fmt((now - r.EndsUtc).TotalSeconds));
                 else sb.Append("-");
                 sb.Append('|');
@@ -992,8 +1027,36 @@ minutes=60
             Flash("settings reloaded");
         }
 
+        // counters: click +1, right-click -1, clamped to [0, max]
+        public void BumpCounter(int idx, int delta)
+        {
+            Row r = cfg.Rows[idx];
+            if (!Row.IsCounter(r.Type)) return;
+            int n = r.Count + delta;
+            if (n < 0) n = 0;
+            int cap = Row.CounterMax(r.Type);
+            if (cap > 0 && n > cap) n = cap;
+            if (n == r.Count)
+            {
+                Flash(r.Name + (delta > 0 && cap > 0 ? " is full" : " is at zero"));
+                return;
+            }
+            r.Count = n;
+            SaveRowsIni();
+            PlayAsync(Sounds.Blip(cfg.Volume / 100.0), null);
+            Flash(r.Name + ": " + (cap > 0 ? n + "/" + cap : n.ToString()));
+            lastPaintKey = "";
+            Invalidate();
+        }
+
         void AddRow(string type)
         {
+            if (type == "plants")
+            {
+                int have = 0;
+                foreach (Row o in cfg.Rows) if (o.Type == "plants") have++;
+                if (have >= 4) { Flash("4 grow tables max"); return; }
+            }
             Row r = new Row();
             r.Type = type;
             r.Name = Row.DefaultName(type);
@@ -1009,7 +1072,7 @@ minutes=60
             cfg.Rows.Insert(at, r);
             SaveRowsIni();
             ApplyConfig(false);
-            Flash(r.Name + " added, " + r.DurationLabel);
+            Flash(Row.IsCounter(type) ? r.Name + " counter added" : r.Name + " added, " + r.DurationLabel);
         }
 
         void RemoveRow(int idx)
@@ -1074,6 +1137,9 @@ minutes=60
             more.DropDownItems.Add("Looty Bay (35 min)", null, delegate { AddRow("city"); });
             more.DropDownItems.Add("Tax batch (60 min)", null, delegate { AddRow("tax"); });
             more.DropDownItems.Add("Wipe raid (7 days)", null, delegate { AddRow("wipe"); });
+            more.DropDownItems.Add(new ToolStripSeparator());
+            more.DropDownItems.Add("Reagent counter (click +, right-click -)", null, delegate { AddRow("reagents"); });
+            more.DropDownItems.Add("Grow table tracker (6 plants, max 4 tables)", null, delegate { AddRow("plants"); });
             m.Items.Add(more);
             m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
@@ -1446,6 +1512,20 @@ minutes=60
         {
             Row r = cfg.Rows[idx];
             menuRows.Items.Clear();
+            if (Row.IsCounter(r.Type))
+            {
+                menuRows.Items.Add(r.Name + ": " + (Row.CounterMax(r.Type) > 0 ? r.Count + "/" + Row.CounterMax(r.Type) : r.Count.ToString()), null, delegate { });
+                ((ToolStripMenuItem)menuRows.Items[0]).Enabled = false;
+                menuRows.Items.Add(new ToolStripSeparator());
+                ToolStripMenuItem rst = new ToolStripMenuItem("Reset count");
+                rst.Click += delegate { r.Count = 0; SaveRowsIni(); Flash(r.Name + " reset to 0"); lastPaintKey = ""; Invalidate(); };
+                menuRows.Items.Add(rst);
+                ToolStripMenuItem rem2 = new ToolStripMenuItem("Remove " + r.Name);
+                rem2.Enabled = cfg.Rows.Count > 1;
+                rem2.Click += delegate { RemoveRow(idx); };
+                menuRows.Items.Add(rem2);
+                return;
+            }
             string lead = (r.Running || r.Ready) ? "Restart " : "Start ";
             menuRows.Items.Add(lead + r.Name + " (" + r.DurationLabel + ")", null, delegate { StartRow(idx); });
             if (r.Running || r.Ready)
@@ -1587,6 +1667,7 @@ minutes=60
         public void ClickRow(int idx, int clicks)
         {
             Row r = cfg.Rows[idx];
+            if (Row.IsCounter(r.Type)) { BumpCounter(idx, +1); return; }
             if (r.Ready)
             {
                 if (!r.Silenced) { SilenceRow(idx); return; }
@@ -1612,7 +1693,10 @@ minutes=60
             {
                 int idx = RowAt(e.Location);
                 SetForegroundWindow(Handle);
-                if (idx >= 0) { BuildRowMenu(idx); menuRows.Show(Cursor.Position); }
+                // a counter's right-click is the minus; hold Shift for its menu
+                if (idx >= 0 && Row.IsCounter(cfg.Rows[idx].Type) && (Control.ModifierKeys & Keys.Shift) == 0)
+                    BumpCounter(idx, -1);
+                else if (idx >= 0) { BuildRowMenu(idx); menuRows.Show(Cursor.Position); }
                 else { BuildMenu(menuRows); menuRows.Show(Cursor.Position); }
             }
         }
@@ -1694,6 +1778,17 @@ minutes=60
                         g.FillRectangle(b, row);
                     timeCol = Color.FromArgb(12, 14, 18);
                 }
+                else if (Row.IsCounter(r.Type))
+                {
+                    int cap = Row.CounterMax(r.Type);
+                    timeText = cap > 0 ? r.Count + "/" + cap : r.Count.ToString();
+                    timeCol = r.Count == 0 ? Color.FromArgb(90, 96, 108) : textCol;
+                    sub = cap > 0
+                        ? (r.Count >= cap ? "full" : "click +1 \u00b7 right-click -1")
+                        : (r.Count == 0 ? "empty - time to pick some up" : "click +1 \u00b7 right-click -1");
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(45, col)))
+                        g.FillRectangle(b, row);
+                }
                 else
                 {
                     timeText = "--:--";
@@ -1728,7 +1823,7 @@ minutes=60
                         g.DrawRectangle(hp, row.X, row.Y, row.Width, row.Height);
                 }
 
-                if (!r.Ready)
+                if (!r.Ready && !Row.IsCounter(r.Type))
                 {
                     RectangleF bar = new RectangleF(row.X + Px(8), top + Px(ROW) - Px(11), row.Width - Px(16), Px(3));
                     using (SolidBrush b = new SolidBrush(track)) g.FillRectangle(b, bar);
@@ -2070,6 +2165,26 @@ minutes=60
                 passed += Check(fails, "owned keys still rewritten", savedIni.Contains("volume=80") && savedIni.Contains("mods=locksmith") && savedIni.Contains("server_region="));
                 Config sv2 = Config.Parse(savedIni);
                 passed += Check(fails, "rewritten file still parses with its rows", sv2.Rows.Count == 1 && sv2.Rows[0].Mods.Contains("locksmith") && sv2.Volume == 80 && sv2.ServerRegion == "na");
+
+                // --- counters: reagent backlog and grow-table plants ---
+                Config cc = Config.Parse("[timer]\ntype=reagents\ncount=4\n[timer]\ntype=plants\nname=Grow table 1\ncount=6\n[timer]\ntype=plants\nname=Grow table 2\ncount=2\n[timer]\ntype=workbench\n");
+                // sorted: workbench(0), reagents(1), Grow table 1(2), Grow table 2(3)
+                passed += Check(fails, "counter rows parse with their counts", cc.Rows[1].Type == "reagents" && cc.Rows[1].Count == 4 && cc.Rows[3].Count == 2);
+                passed += Check(fails, "counter rows sort after the timers", cc.Rows[0].Type == "workbench" && cc.Rows[1].Type == "reagents" && cc.Rows[2].Type == "plants" && cc.Rows[3].Type == "plants");
+                OverlayForm cf2 = new OverlayForm(cc, true);
+                cf2.cfg.Path = iniPath;
+                cf2.ClickRow(1, 1);
+                passed += Check(fails, "click adds one to the backlog", cf2.cfg.Rows[1].Count == 5);
+                cf2.BumpCounter(1, -5);
+                passed += Check(fails, "right-click style subtract floors at zero", cf2.cfg.Rows[1].Count == 0);
+                for (int k = 0; k < 8; k++) cf2.ClickRow(3, 1);
+                passed += Check(fails, "plant tracker caps at its 6", cf2.cfg.Rows[3].Count == 6);
+                Config ccRt = Config.Parse(cf2.cfg.BuildIni());
+                passed += Check(fails, "counts survive the ini round-trip", ccRt.Rows[1].Count == 0 && ccRt.Rows[3].Count == 6);
+                passed += Check(fails, "count above the cap clamps on parse", Config.Parse("[timer]\ntype=plants\ncount=9\n").Rows[0].Count == 6);
+                for (int k = 0; k < 6; k++) cf2.AddRow("plants");
+                int plants = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plants++;
+                passed += Check(fails, "grow tables cap at four rows", plants == 4);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };

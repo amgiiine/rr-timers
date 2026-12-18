@@ -28,6 +28,8 @@ measured in game (details in the README's provenance notes).
 | Looty Bay | 35 min | — | the city clock is 40 min and only warns in the last 5 — this chimes when it's time to leave |
 | Tax batch | 60 min | — | community number; recalibrate to your own van |
 | Wipe raid | 7 days | — | start it when the server opens; chimes at the raid |
+| Reagents | counter | — | click **+1** when you stock up, right-click **−1** when you use one — at zero it says *time to pick some up* |
+| Grow table 1–4 | 6 plants | — | click to add a plant, right-click to take one out — shows `2/6`; 4 tables max |
 | Custom | your choice | — | Minutes → Other… takes any value (52.8, 10080, …) |
 
 ## The click language
@@ -48,6 +50,11 @@ A **running** row ignores a stray single click (the status line will tell you to
 double-click); **double-click restarts** it. That guard is so a mis-click in a
 fight never resets a cook.
 
+**Counter rows** (Reagents, Grow tables) don't run down — they count:
+**click = +1**, **right-click = −1**. Because right-click is the minus, their menu
+lives behind **Shift + right-click** (Reset count, Remove). Counts live in the INI
+with everything else.
+
 ## Right-click menus
 
 - **On a row**: Start/Restart · Stop · Set remaining… · **Mods** (tick the speedup
@@ -57,8 +64,9 @@ fight never resets a cook.
   **Other…** for any value) · Remove.
 - **Anywhere else**: Add Workbench / Contrabench / Freezer / Meth cook ·
   **Add more ▸** (Grow table, Crate open, Safe open, Looty Bay, Tax batch, Wipe
-  raid) · Add Custom timer · Reset all timers · Always on top · Voice alerts ·
-  Remind every · Opacity · Edit settings · Reload settings · Hide · Exit.
+  raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all timers ·
+  Always on top · Voice alerts · Remind every · Opacity · Edit settings · Server
+  wipe… · Reload settings · Hide · Exit.
 
 **Set remaining…** is the re-sync tool: the game keeps its own station timers
 even when this app is closed. If a row's countdown has drifted from what the
