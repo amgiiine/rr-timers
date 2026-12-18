@@ -148,10 +148,19 @@ namespace RRTimers
             return type == "reagents" || type == "plants";
         }
 
-        // grow tables hold 6 plants; the reagent backlog is unbounded
+        // one grow card walks the frontier: count packs table*6 + plants ((N-1)*6 + x),
+        // 0..36 across 6 tables of 6; the reagent backlog is unbounded
         public static int CounterMax(string type)
         {
-            return type == "plants" ? 6 : 0;
+            return type == "plants" ? 36 : 0;
+        }
+
+        // 0 -> table 1, 0/6 · 6 -> table 1, 6/6 · 7 -> table 2, 1/6 · 36 -> table 6, 6/6
+        public static void PlantsSplit(int count, out int table, out int inTable)
+        {
+            if (count <= 0) { table = 1; inTable = 0; return; }
+            table = (count - 1) / 6 + 1;
+            inTable = count - (table - 1) * 6;
         }
 
         // Defaults for the researched rows (timers-report, 2026-12-16):
@@ -448,6 +457,17 @@ minutes=60
                 }
                 r.LegacyUpgraded = false;
             }
+            // older configs had one row per table - fold them into the single
+            // frontier card (counts add: 6/6 + 2/6 -> table 2, 2/6)
+            Row firstPlants = null;
+            foreach (Row r2 in c.Rows)
+            {
+                if (r2.Type != "plants") continue;
+                if (firstPlants == null) { firstPlants = r2; continue; }
+                firstPlants.Count = Math.Min(Row.CounterMax("plants"), firstPlants.Count + r2.Count);
+                r2.Type = "__drop__";
+            }
+            if (firstPlants != null) c.Rows.RemoveAll(delegate(Row r3) { return r3.Type == "__drop__"; });
             // keep the groups together: workbenches first, then freezers, then meths.
             // OrderBy is stable by contract; List.Sort is NOT on .NET Framework and
             // shuffles rows of one kind (caught on Windows, invisible under mono).
@@ -1044,7 +1064,13 @@ minutes=60
             r.Count = n;
             SaveRowsIni();
             PlayAsync(Sounds.Blip(cfg.Volume / 100.0), null);
-            Flash(r.Name + ": " + (cap > 0 ? n + "/" + cap : n.ToString()));
+            if (r.Type == "plants")
+            {
+                int t, x;
+                Row.PlantsSplit(n, out t, out x);
+                Flash("Grow table " + t + ": " + x + "/6");
+            }
+            else Flash(r.Name + ": " + n);
             lastPaintKey = "";
             Invalidate();
         }
@@ -1053,9 +1079,8 @@ minutes=60
         {
             if (type == "plants")
             {
-                int have = 0;
-                foreach (Row o in cfg.Rows) if (o.Type == "plants") have++;
-                if (have >= 6) { Flash("6 grow tables max"); return; }
+                foreach (Row o in cfg.Rows)
+                    if (o.Type == "plants") { Flash("one grow card tracks them all - it advances by itself"); return; }
             }
             Row r = new Row();
             r.Type = type;
@@ -1139,7 +1164,7 @@ minutes=60
             more.DropDownItems.Add("Wipe raid (7 days)", null, delegate { AddRow("wipe"); });
             more.DropDownItems.Add(new ToolStripSeparator());
             more.DropDownItems.Add("Reagent counter (click +, right-click -)", null, delegate { AddRow("reagents"); });
-            more.DropDownItems.Add("Grow table tracker (6 plants, max 6 tables)", null, delegate { AddRow("plants"); });
+            more.DropDownItems.Add("Grow table tracker (one card, fills table by table)", null, delegate { AddRow("plants"); });
             m.Items.Add(more);
             m.Items.Add("Add Custom timer", null, delegate { AddRow("custom"); });
             m.Items.Add("Reset all timers", null, delegate { ResetAll(); });
@@ -1514,7 +1539,15 @@ minutes=60
             menuRows.Items.Clear();
             if (Row.IsCounter(r.Type))
             {
-                menuRows.Items.Add(r.Name + ": " + (Row.CounterMax(r.Type) > 0 ? r.Count + "/" + Row.CounterMax(r.Type) : r.Count.ToString()), null, delegate { });
+                string head;
+                if (r.Type == "plants")
+                {
+                    int t, x;
+                    Row.PlantsSplit(r.Count, out t, out x);
+                    head = "Grow table " + t + ": " + x + "/6";
+                }
+                else head = r.Name + ": " + r.Count;
+                menuRows.Items.Add(head, null, delegate { });
                 ((ToolStripMenuItem)menuRows.Items[0]).Enabled = false;
                 menuRows.Items.Add(new ToolStripSeparator());
                 ToolStripMenuItem rst = new ToolStripMenuItem("Reset count");
@@ -1780,12 +1813,22 @@ minutes=60
                 }
                 else if (Row.IsCounter(r.Type))
                 {
-                    int cap = Row.CounterMax(r.Type);
-                    timeText = cap > 0 ? r.Count + "/" + cap : r.Count.ToString();
-                    timeCol = r.Count == 0 ? Color.FromArgb(90, 96, 108) : textCol;
-                    sub = cap > 0
-                        ? (r.Count >= cap ? "full" : "click +1 \u00b7 right-click -1")
-                        : (r.Count == 0 ? "empty - time to pick some up" : "click +1 \u00b7 right-click -1");
+                    if (r.Type == "plants")
+                    {
+                        int t, x;
+                        Row.PlantsSplit(r.Count, out t, out x);
+                        timeText = x + "/6";
+                        timeCol = r.Count == 0 ? Color.FromArgb(90, 96, 108) : textCol;
+                        sub = x == 6
+                            ? (t >= 6 ? "all tables full" : "full - one more click starts table " + (t + 1))
+                            : "click +1 \u00b7 right-click -1";
+                    }
+                    else
+                    {
+                        timeText = r.Count.ToString();
+                        timeCol = r.Count == 0 ? Color.FromArgb(90, 96, 108) : textCol;
+                        sub = r.Count == 0 ? "empty - time to pick some up" : "click +1 \u00b7 right-click -1";
+                    }
                     using (SolidBrush b = new SolidBrush(Color.FromArgb(45, col)))
                         g.FillRectangle(b, row);
                 }
@@ -1805,7 +1848,15 @@ minutes=60
                 // the sub line stops short of the time column, so a long sub never collides with it
                 RectangleF subRect = new RectangleF(row.X + Px(9), top + Px(22), row.Width - timeW - Px(18), Px(16));
                 RectangleF timeRect = new RectangleF(row.Right - timeW, top, timeW, Px(ROW) - Px(12));
-                using (SolidBrush b = new SolidBrush(nameCol)) g.DrawString(r.Name.ToUpperInvariant(), fName, b, nameRect, left);
+                // the grow card's name carries the table number it is currently filling
+                string shownName = r.Name;
+                if (r.Type == "plants")
+                {
+                    int t, x;
+                    Row.PlantsSplit(r.Count, out t, out x);
+                    shownName = "Grow table " + t;
+                }
+                using (SolidBrush b = new SolidBrush(nameCol)) g.DrawString(shownName.ToUpperInvariant(), fName, b, nameRect, left);
                 // a meth cook pops a tray each quarter of the run - show it between
                 // the name and the countdown, e.g. METH COOK ... (2x tray ready) 31:07
                 if (r.Type == "meth" && r.Running)
@@ -2166,25 +2217,38 @@ minutes=60
                 Config sv2 = Config.Parse(savedIni);
                 passed += Check(fails, "rewritten file still parses with its rows", sv2.Rows.Count == 1 && sv2.Rows[0].Mods.Contains("locksmith") && sv2.Volume == 80 && sv2.ServerRegion == "na");
 
-                // --- counters: reagent backlog and grow-table plants ---
+                // --- counters: reagent backlog and the single grow-table card ---
                 Config cc = Config.Parse("[timer]\ntype=reagents\ncount=4\n[timer]\ntype=plants\nname=Grow table 1\ncount=6\n[timer]\ntype=plants\nname=Grow table 2\ncount=2\n[timer]\ntype=workbench\n");
-                // sorted: workbench(0), reagents(1), Grow table 1(2), Grow table 2(3)
-                passed += Check(fails, "counter rows parse with their counts", cc.Rows[1].Type == "reagents" && cc.Rows[1].Count == 4 && cc.Rows[3].Count == 2);
-                passed += Check(fails, "counter rows sort after the timers", cc.Rows[0].Type == "workbench" && cc.Rows[1].Type == "reagents" && cc.Rows[2].Type == "plants" && cc.Rows[3].Type == "plants");
+                // sorted, and the two per-table rows fold into one frontier card (6+2=8)
+                passed += Check(fails, "per-table rows fold into one frontier card", cc.Rows.Count == 3 && cc.Rows[2].Type == "plants" && cc.Rows[2].Count == 8);
+                int gt, gx;
+                Row.PlantsSplit(8, out gt, out gx);
+                passed += Check(fails, "frontier 8 shows table 2, 2/6", gt == 2 && gx == 2);
+                Row.PlantsSplit(0, out gt, out gx);
+                passed += Check(fails, "zero shows table 1, 0/6", gt == 1 && gx == 0);
+                Row.PlantsSplit(6, out gt, out gx);
+                passed += Check(fails, "six shows table 1 full", gt == 1 && gx == 6);
+                Row.PlantsSplit(36, out gt, out gx);
+                passed += Check(fails, "thirty-six is table 6 full", gt == 6 && gx == 6);
                 OverlayForm cf2 = new OverlayForm(cc, true);
                 cf2.cfg.Path = iniPath;
-                cf2.ClickRow(1, 1);
-                passed += Check(fails, "click adds one to the backlog", cf2.cfg.Rows[1].Count == 5);
-                cf2.BumpCounter(1, -5);
-                passed += Check(fails, "right-click style subtract floors at zero", cf2.cfg.Rows[1].Count == 0);
-                for (int k = 0; k < 8; k++) cf2.ClickRow(3, 1);
-                passed += Check(fails, "plant tracker caps at its 6", cf2.cfg.Rows[3].Count == 6);
+                cf2.ClickRow(2, 1);
+                cf2.ClickRow(2, 1);
+                cf2.ClickRow(2, 1);
+                cf2.ClickRow(2, 1);
+                passed += Check(fails, "clicking a full table advances to the next", cf2.cfg.Rows[2].Count == 12);
+                Row.PlantsSplit(cf2.cfg.Rows[2].Count, out gt, out gx);
+                passed += Check(fails, "twelve reads table 2 full", gt == 2 && gx == 6);
+                for (int k = 0; k < 30; k++) cf2.ClickRow(2, 1);
+                passed += Check(fails, "the card tops out at six tables", cf2.cfg.Rows[2].Count == 36);
+                cf2.BumpCounter(2, -1);
+                passed += Check(fails, "right-click un-winds across a table boundary", cf2.cfg.Rows[2].Count == 35);
                 Config ccRt = Config.Parse(cf2.cfg.BuildIni());
-                passed += Check(fails, "counts survive the ini round-trip", ccRt.Rows[1].Count == 0 && ccRt.Rows[3].Count == 6);
-                passed += Check(fails, "count above the cap clamps on parse", Config.Parse("[timer]\ntype=plants\ncount=9\n").Rows[0].Count == 6);
-                for (int k = 0; k < 10; k++) cf2.AddRow("plants");
-                int plants = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plants++;
-                passed += Check(fails, "grow tables cap at six rows", plants == 6);
+                passed += Check(fails, "packed count survives the ini round-trip", ccRt.Rows[2].Type == "plants" && ccRt.Rows[2].Count == 35);
+                passed += Check(fails, "count above the cap clamps on parse", Config.Parse("[timer]\ntype=plants\ncount=99\n").Rows[0].Count == 36);
+                cf2.AddRow("plants");
+                int plantRows = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plantRows++;
+                passed += Check(fails, "only one grow card exists", plantRows == 1);
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };

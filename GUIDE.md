@@ -29,7 +29,7 @@ measured in game (details in the README's provenance notes).
 | Tax batch | 60 min | — | community number; recalibrate to your own van |
 | Wipe raid | 7 days | — | start it when the server opens; chimes at the raid |
 | Reagents | counter | — | click **+1** when you stock up, right-click **−1** when you use one — at zero it says *time to pick some up* |
-| Grow table 1–6 | 6 plants | — | click to add a plant, right-click to take one out — shows `2/6`; 6 tables max |
+| Grow table card | 6 tables | — | one card: click to plant, at 6/6 one more click rolls to the next table (`Grow table 2 1/6`); right-click un-winds; 6 tables of 6 |
 | Custom | your choice | — | Minutes → Other… takes any value (52.8, 10080, …) |
 
 ## The click language
@@ -50,7 +50,7 @@ A **running** row ignores a stray single click (the status line will tell you to
 double-click); **double-click restarts** it. That guard is so a mis-click in a
 fight never resets a cook.
 
-**Counter rows** (Reagents, Grow tables) don't run down — they count:
+**Counter rows** (Reagents, the Grow table card) don't run down — they count:
 **click = +1**, **right-click = −1**. Because right-click is the minus, their menu
 lives behind **Shift + right-click** (Reset count, Remove). Counts live in the INI
 with everything else.

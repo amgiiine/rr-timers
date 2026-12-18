@@ -20,7 +20,7 @@ of this file is the build/developer story.
 | Tax batch | 60 min | — |
 | Wipe raid | 7 days | — |
 | Reagents | counter | — | click +1, right-click −1 — the backlog at a glance |
-| Grow table 1–6 | 6 plants | — | click adds a plant, right-click takes one; `2/6`, max 6 tables |
+| Grow table card | 6 tables | — | one card fills table by table: 6/6, then one more click starts the next; right-click un-winds |
 | Custom | your choice | — |
 
 Add one Freezer row per slot you run — a tier-1 freezer has 4 slots, tier 2 has 6,
