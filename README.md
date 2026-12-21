@@ -4,6 +4,12 @@ A tiny always-on-top Windows box of station timers for ROB RUN. Click a row, wai
 the chime. Built for a second monitor: no hotkeys, no microphone, no clicking into the
 game — just the box.
 
+![RR Timers over the game](assets/screenshot.png)
+
+**Install:** grab `RRTimers-Setup.exe` from [the latest release](../../releases) and
+run it — no admin, installs to your own folder, adds a desktop shortcut. Prefer no
+installer? The portable zip unzips anywhere and runs.
+
 **Just want to use it?** Read **[GUIDE.md](GUIDE.md)** — the player's guide. The rest
 of this file is the build/developer story.
 
@@ -37,7 +43,7 @@ The "30 min per load" the wikis quote was never measured — it was a guess that
 propagated (the helper app ships it flagged "not measured by us yet"). The
 **Mods** checkbox for both freezer modules = **45 min** by the subtractive model —
 the same formula that predicted both measured grow-table timings to the minute; if
-your modded freezer finishes elsewhere, Minutes → Other… and tell me the number.
+your modded freezer finishes elsewhere, set the real time with Minutes → Other….
 
 The six researched rows (added 2026-12-16, from the timers report — every number
 community-verified, the crate's 900-second open timer read straight from game data):

@@ -3,10 +3,12 @@
 A little always-on-top box of station timers for ROB RUN. It lives on your second
 monitor, you click it, it tells you when things are done. That's the whole job.
 
-- No install, no admin rights. Unzip the folder anywhere and double-click
-  **RRTimers.exe** (or a shortcut to it).
-- No network, no microphone, no hotkeys, and it never touches the game — not its
-  process, files, memory or traffic. Uninstall = delete the folder.
+- Install: run **RRTimers-Setup.exe** (from the releases page) — no admin rights, it
+  installs to its own folder and adds a desktop shortcut. Or grab the portable zip,
+  unzip it anywhere and double-click **RRTimers.exe**. Uninstall = delete the folder
+  and the shortcut; nothing else is left behind.
+- No microphone, no hotkeys, and it never touches the game — not its process, files,
+  memory or traffic. Its one network call is the server-wipe lookup below.
 - Closing it (or rebooting) does not lose your timers — running rows come back
   exactly where they were when you open it again.
 

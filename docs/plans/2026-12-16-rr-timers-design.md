@@ -1,6 +1,9 @@
 # RR Timers — design
 
 **Date:** 2026-12-16 · **Status:** approved (user, 2026-12-16)
+**Later (2026-12-17+):** the design held except one line — the Server wipe dialog
+added a single optional network call (a GET to metaforge.app when you press Fetch).
+The README's "What it doesn't do" section is the current truth.
 
 A tiny always-on-top Windows timer box for ROB RUN stations. Click-only (it lives on a
 second monitor), no mic, no hotkeys, no network, no game access. The rob-run-timers
