@@ -15,9 +15,9 @@ of this file is the build/developer story.
 
 | Row | Base | With mods |
 |---|---|---|
-| Workbench | 30 min | 24 (one tool) → **10** (full kit) |
-| Contrabench | 30 min | 26 / **22.5** (printer grades) |
-| Freezer | 60 min per load | **45** (both modules) |
+| Workbench | 30 min | 24 (one tool) → **10:30** (full kit) |
+| Contrabench | 30 min | **25:30** / **22:30** (printer grades) |
+| Freezer | 60 min per load | **45:11** (both modules) |
 | Meth cook | 60 min | — |
 | Grow table | 60 min | —† |
 | Crate open | 15 min | — |
@@ -41,7 +41,7 @@ powder bag's 30-min open timer is the workbench 30 we all know, and the speedup
 bonuses (evaporator +11.7%, refrigerant +13%) match the community numbers exactly.
 The "30 min per load" the wikis quote was never measured — it was a guess that
 propagated (the helper app ships it flagged "not measured by us yet"). The
-**Mods** checkbox for both freezer modules = **45 min** by the subtractive model —
+**Mods** checkbox for both freezer modules = **45:11** by the subtractive model —
 the same formula that predicted both measured grow-table timings to the minute; if
 your modded freezer finishes elsewhere, set the real time with Minutes → Other….
 
@@ -70,10 +70,10 @@ independent points (both measured grow timings, and the play-observed 30→24 an
 - **Cargo open workbench** (workbench / crate / safe rows): Locksmith Tools +20%,
   Cargo Saw +20%, Plasma Cargo Cutter +25% — three separate slots, so a bench can
   hold all three — and they're all in the row's **Mods** menu now, so ticking what
-  you installed does the math: one 0.2 tool → 24, full kit → 10, safe 60 → 21,
-  crate 15 → 5.
-- **Contraband Workbench**: Label Printer, two grades — +15% (30 → **25.5**, the
-  app's 26) and +25% (30 → **22.5**).
+you installed does the math: one 0.2 tool → 24, full kit → 10:30, safe 60 → 21,
+crate 15 → 5:15.
+- **Contraband Workbench**: Label Printer, two grades — +15% (30 → **25:30**,
+  play-measured) and +25% (30 → **22:30**).
 - **Freezer**: Evaporator +11.7% and Refrigerant +13% — both → 45 (in the Mods menu).
 - **Meth cook**: the reactor's mod slots (engine / thermometer / converter) improve
   *quality odds*, not speed — the only speedup is the reactor tier, and meth rows

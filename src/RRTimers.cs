@@ -194,13 +194,15 @@ namespace RRTimers
         //  `upgraded=on` are translated in Config.Parse)
 
         // Mods apply at the next start, so a running timer is never cut short mid-cycle.
-        // Stacking is subtractive: time x (1 - sum of bonuses).
+        // Stacking is subtractive: time x (1 - sum of bonuses), kept exact to the
+        // second (a 15% printer on 30 min is 25:30 - play-measured - not 26).
+        // TotalSeconds does the only rounding.
         public double EffectiveMinutes
         {
             get
             {
                 double b = BonusSum();
-                if (b > 0 && b < 0.95) return Math.Max(1, Math.Round(Minutes * (1.0 - b)));
+                if (b > 0 && b < 0.95) return Math.Max(1.0, Minutes * (1.0 - b));
                 return Minutes;
             }
         }
@@ -241,7 +243,9 @@ namespace RRTimers
                     label = h == 1 ? "1 hour" : h + " hours";
                 }
                 else if (EffectiveMinutes < 1) label = TotalSeconds + " seconds";
-                else label = EffectiveMinutes.ToString("0.##", CultureInfo.InvariantCulture) + " minutes";
+                else if (Math.Abs(EffectiveMinutes - Math.Round(EffectiveMinutes)) < 0.001)
+                    label = ((int)Math.Round(EffectiveMinutes)) + " minutes";
+                else label = (TotalSeconds / 60) + ":" + (TotalSeconds % 60).ToString("00");
                 if (Mods.Count > 0) label += " \u00b7 " + ModSummary();
                 return label;
             }
@@ -1961,15 +1965,18 @@ minutes=60
             w.Mods.Add("saw");
             passed += Check(fails, "two 20% tools = 18", w.EffectiveMinutes == 18);
             w.Mods.Add("plasma");
-            passed += Check(fails, "full tool kit = 10", w.EffectiveMinutes == 10);
+            passed += Check(fails, "full tool kit = 10:30 (30 x 0.65)", w.EffectiveMinutes == 10.5 && w.TotalSeconds == 630);
             Row fzOld = new Row(); fzOld.Type = "freezer"; fzOld.Minutes = 45; fzOld.Mods.Add("evaporator"); fzOld.Mods.Add("refrigerant");
-            passed += Check(fails, "freezer at 45 modded runs 34", fzOld.EffectiveMinutes == 34);
+            passed += Check(fails, "freezer 45 both modules = 33:53 (45 x 0.753)", fzOld.TotalSeconds == 2033);
             Row grw = new Row(); grw.Type = "grow"; grw.Minutes = 60; grw.Mods.Add("fan"); grw.Mods.Add("pump"); grw.Mods.Add("uv");
             passed += Check(fails, "grow all three boosters = 30 (measured)", grw.EffectiveMinutes == 30);
             Row cb2 = new Row(); cb2.Type = "contrabench"; cb2.Minutes = 30; cb2.Mods.Add("printer15");
-            passed += Check(fails, "basic printer = the classic 26", cb2.EffectiveMinutes == 26);
+            passed += Check(fails, "basic printer = 25:30 (play-measured, not the rounded 26)", cb2.EffectiveMinutes == 25.5 && cb2.TotalSeconds == 1530);
             Row sf2 = new Row(); sf2.Type = "safe"; sf2.Minutes = 60; sf2.Mods.Add("locksmith"); sf2.Mods.Add("saw"); sf2.Mods.Add("plasma");
             passed += Check(fails, "tooled safe = 21", sf2.EffectiveMinutes == 21);
+            Row wBase = new Row();
+            passed += Check(fails, "duration label stays whole minutes", wBase.DurationLabel == "30 minutes");
+            passed += Check(fails, "duration label shows half minutes as m:ss", cb2.DurationLabel == "25:30 \u00b7 Printer 15%");
 
             // --- mods parse: valid ids only, one per slot group, legacy upgraded= maps ---
             Config mp = Config.Parse("[timer]\ntype=workbench\nmods=locksmith, bogus, locksmith\n[timer]\ntype=contrabench\nmods=printer15,printer25\n[timer]\ntype=freezer\nupgraded=on\n[timer]\ntype=workbench\nupgraded=on\n");
@@ -1977,7 +1984,7 @@ minutes=60
             passed += Check(fails, "mod junk and duplicates filtered", mp.Rows[0].Mods.Count == 1 && mp.Rows[0].Mods[0] == "locksmith");
             passed += Check(fails, "legacy upgraded=on workbench = locksmith", mp.Rows[1].Mods.Count == 1 && mp.Rows[1].EffectiveMinutes == 24);
             passed += Check(fails, "printer grades are exclusive (first wins)", mp.Rows[2].Mods.Count == 1 && mp.Rows[2].Mods[0] == "printer15");
-            passed += Check(fails, "legacy upgraded=on freezer = both modules", mp.Rows[3].Mods.Count == 2 && mp.Rows[3].EffectiveMinutes == 45);
+            passed += Check(fails, "legacy upgraded=on freezer = both modules (60 x 0.753 = 45:11)", mp.Rows[3].Mods.Count == 2 && mp.Rows[3].TotalSeconds == 2711);
             passed += Check(fails, "mod list round-trips", Config.Parse(mp.BuildIni()).Rows[2].Mods.Contains("printer15"));
 
             // --- custom rows: any duration, grouped last, no mods ---
@@ -2003,9 +2010,9 @@ minutes=60
             Row cb = new Row(); cb.Type = "contrabench";
             passed += Check(fails, "contrabench base 30", cb.EffectiveMinutes == 30);
             cb.Mods.Add("printer15");
-            passed += Check(fails, "basic printer = 26", cb.EffectiveMinutes == 26 && cb.TotalSeconds == 1560);
+            passed += Check(fails, "basic printer = 25:30", cb.EffectiveMinutes == 25.5 && cb.TotalSeconds == 1530);
             Row cb45 = new Row(); cb45.Type = "contrabench"; cb45.Minutes = 45; cb45.Mods.Add("printer25");
-            passed += Check(fails, "good printer scales with minutes (45 -> 34)", cb45.EffectiveMinutes == 34);
+            passed += Check(fails, "good printer scales with minutes (45 -> 33:45)", cb45.TotalSeconds == 2025);
 
             // --- engine: end detection + remind schedule, with a hand-turned clock ---
             DateTime t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
@@ -2099,8 +2106,8 @@ minutes=60
 
                 // --- freezer: the game-data number and its mods ---
                 Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 60; fz.Mods.Add("evaporator"); fz.Mods.Add("refrigerant");
-                passed += Check(fails, "freezer with both modules runs 45", fz.EffectiveMinutes == 45);
-                passed += Check(fails, "freezer modded label names them", fz.DurationLabel == "45 minutes \u00b7 Evaporator, Refrigerant");
+                passed += Check(fails, "freezer with both modules runs 45:11 (60 x 0.753)", fz.TotalSeconds == 2711);
+                passed += Check(fails, "freezer modded label names them", fz.DurationLabel == "45:11 \u00b7 Evaporator, Refrigerant");
                 Row fz2 = new Row(); fz2.Type = "freezer"; fz2.Minutes = 60;
                 passed += Check(fails, "freezer plain runs 60", fz2.EffectiveMinutes == 60 && !fz2.DurationLabel.Contains("\u00b7"));
 

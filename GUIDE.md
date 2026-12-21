@@ -20,12 +20,12 @@ measured in game (details in the README's provenance notes).
 
 | Row | Base | With mods | Notes |
 |---|---|---|---|
-| Workbench | 30 min | 24 → **10** | tick your tools in the row's Mods menu |
-| Contrabench | 30 min | 26 / **22.5** | Label Printer grades — one slot, ticking the better one replaces the first |
-| Freezer | 60 min | **45 min** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
+| Workbench | 30 min | 24 → **10:30** | tick your tools in the row's Mods menu |
+| Contrabench | 30 min | **25:30** / **22:30** | Label Printer grades — one slot, ticking the better one replaces the first |
+| Freezer | 60 min | **45:11** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
 | Meth cook | 60 min | **tier picker** | a tray pops each tick; right-click → Reactor tier: t2 = 53 min (tray/8:50), t3 = 44:56 (tray/5:37) |
 | Grow table | 60 min | → **30** | tick Fan / Pump / UV — all three is the measured 30 |
-| Crate open | 15 min | → **5** | Collection Crate at the cargo workbench; same three tools as the workbench |
+| Crate open | 15 min | → **5:15** | Collection Crate at the cargo workbench; same three tools as the workbench |
 | Safe open | 60 min | → **21** | safes take an hour where most cargo takes 30; same three tools |
 | Looty Bay | 35 min | — | the city clock is 40 min and only warns in the last 5 — this chimes when it's time to leave |
 | Tax batch | 60 min | — | community number; recalibrate to your own van |
