@@ -54,8 +54,9 @@ fight never resets a cook.
 
 **Counter rows** (Reagents, the Grow table card) don't run down — they count:
 **click = +1**, **right-click = −1**. Because right-click is the minus, their menu
-lives behind **Shift + right-click** (Reset count, Remove). Counts live in the INI
-with everything else.
+(Reset count, Remove) lives behind **Shift + right-click** — or a plain right-click
+once the counter is at zero, when there's nothing left to subtract. Counts live in
+the INI with everything else.
 
 ## Right-click menus
 

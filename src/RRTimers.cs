@@ -1052,6 +1052,14 @@ minutes=60
         }
 
         // counters: click +1, right-click -1, clamped to [0, max]
+        // A counter's right-click is the minus while it can go down; at zero (nothing
+        // left to subtract) or with Shift held it opens the row's menu instead -
+        // Reset count / Remove - so the menu is reachable without reading the guide.
+        public static bool CounterRightClickIsMinus(Row r, bool shiftHeld)
+        {
+            return r != null && Row.IsCounter(r.Type) && !shiftHeld && r.Count > 0;
+        }
+
         public void BumpCounter(int idx, int delta)
         {
             Row r = cfg.Rows[idx];
@@ -1730,8 +1738,9 @@ minutes=60
             {
                 int idx = RowAt(e.Location);
                 SetForegroundWindow(Handle);
-                // a counter's right-click is the minus; hold Shift for its menu
-                if (idx >= 0 && Row.IsCounter(cfg.Rows[idx].Type) && (Control.ModifierKeys & Keys.Shift) == 0)
+                // a counter's right-click is the minus; at zero, or with Shift held,
+                // it opens the row's menu instead (Reset count / Remove)
+                if (idx >= 0 && CounterRightClickIsMinus(cfg.Rows[idx], (Control.ModifierKeys & Keys.Shift) != 0))
                     BumpCounter(idx, -1);
                 else if (idx >= 0) { BuildRowMenu(idx); menuRows.Show(Cursor.Position); }
                 else { BuildMenu(menuRows); menuRows.Show(Cursor.Position); }
@@ -2256,6 +2265,15 @@ minutes=60
                 cf2.AddRow("plants");
                 int plantRows = 0; foreach (Row pr in cf2.cfg.Rows) if (pr.Type == "plants") plantRows++;
                 passed += Check(fails, "only one grow card exists", plantRows == 1);
+
+                // --- a counter's right-click: minus while it can go down, menu at zero or with Shift ---
+                Row ctr = new Row(); ctr.Type = "reagents"; ctr.Count = 5;
+                passed += Check(fails, "counter right-click counts down", CounterRightClickIsMinus(ctr, false));
+                passed += Check(fails, "shift opens the menu, not the minus", !CounterRightClickIsMinus(ctr, true));
+                ctr.Count = 0;
+                passed += Check(fails, "right-click at zero opens the menu", !CounterRightClickIsMinus(ctr, false));
+                passed += Check(fails, "a timer row never routes to the minus", !CounterRightClickIsMinus(new Row(), false));
+                passed += Check(fails, "a null row never routes to the minus", !CounterRightClickIsMinus(null, false));
 
                 // --- render sample states to PNGs ---
                 Clock = delegate { return t0; };
