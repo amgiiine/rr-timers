@@ -264,6 +264,12 @@ namespace RRTimers
         public string ServerId = "";
         public List<Row> Rows = new List<Row>();
         public string Path;
+        // set when Load had to recover (unreadable/empty file, backup used): the
+        // overlay flashes it so a silent fallback can never masquerade as defaults
+        public string LoadNotice;
+        // the on-disk file was unreadable: before the next Save overwrites it,
+        // copy it aside as .bad-<timestamp> so whatever was there survives
+        public bool PreserveOnNextSave;
 
         public const string DefaultText =
 @"; RR Timers settings
@@ -341,17 +347,72 @@ minutes=60
             }
         }
 
+        static string TryRead(string path)
+        {
+            try { return File.ReadAllText(path); } catch { return null; }
+        }
+
+        // a real saved file always has at least a [settings] section; no '[' anywhere
+        // means truncated-to-nothing (power-off mid-save) or otherwise unreadable
+        static bool HasSections(string text)
+        {
+            return text != null && text.IndexOf('[') >= 0;
+        }
+
         public static Config Load(string path)
         {
             if (!File.Exists(path))
             {
                 try { File.WriteAllText(path, new Config().BuildIni(), Encoding.UTF8); } catch { }
             }
-            string text;
-            try { text = File.ReadAllText(path); } catch { text = ""; }
-            Config c = Parse(text);
+            string text = TryRead(path);
+            Config c;
+            if (HasSections(text))
+            {
+                c = Parse(text);
+            }
+            else
+            {
+                // never silently run on defaults and bury the real file: fall back to
+                // the last backup, and if none helps, keep the original as .bad-* on
+                // the next save (2026-12-27: a truncated ini cost him his whole setup)
+                string bak = TryRead(path + ".bak");
+                if (HasSections(bak))
+                {
+                    c = Parse(bak);
+                    c.LoadNotice = "settings unreadable - restored the last backup";
+                }
+                else
+                {
+                    c = Parse("");
+                    c.LoadNotice = "settings unreadable - starting fresh, old file kept as .bad";
+                }
+                c.PreserveOnNextSave = File.Exists(path);
+            }
             c.Path = path;
             return c;
+        }
+
+        // write-then-swap so a power-off mid-save can never leave a truncated file;
+        // File.Replace also drops the previous generation at path + ".bak"
+        public static void AtomicWrite(string path, string text)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text, Encoding.UTF8);
+            if (File.Exists(path))
+            {
+                try { File.Replace(tmp, path, path + ".bak"); }
+                catch
+                {
+                    try { File.Copy(path, path + ".bak", true); File.Delete(path); File.Move(tmp, path); }
+                    catch { File.Move(tmp, path); }
+                }
+            }
+            else
+            {
+                try { File.Move(tmp, path); }
+                catch { File.Delete(tmp); File.WriteAllText(path, text, Encoding.UTF8); }
+            }
         }
 
         public static Config Parse(string text)
@@ -587,6 +648,11 @@ minutes=60
         {
             try
             {
+                if (PreserveOnNextSave && File.Exists(Path))
+                {
+                    try { File.Copy(Path, Path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); } catch { }
+                    PreserveOnNextSave = false;
+                }
                 string body = BuildIni();
                 List<string> extra = UnknownSettingLines();
                 if (extra.Count > 0)
@@ -595,7 +661,7 @@ minutes=60
                     if (at > 0)
                         body = body.Substring(0, at) + string.Join(Environment.NewLine, extra.ToArray()) + Environment.NewLine + body.Substring(at);
                 }
-                File.WriteAllText(Path, body, Encoding.UTF8);
+                AtomicWrite(Path, body);
             }
             catch { }
         }
@@ -777,6 +843,14 @@ minutes=60
             ApplyConfig(true);
             LoadState();
             tick.Start();
+            if (!string.IsNullOrEmpty(cfg.LoadNotice))
+            {
+                Flash(cfg.LoadNotice);
+                if (tray != null)
+                {
+                    try { tray.ShowBalloonTip(8000, "RR Timers", cfg.LoadNotice, ToolTipIcon.Warning); } catch { }
+                }
+            }
         }
 
         int Px(float v) { return (int)Math.Round(v * DPI); }
@@ -977,7 +1051,7 @@ minutes=60
                     if (r.Running || r.Ready)
                         sb.AppendLine("end." + i + "." + r.Type + "=" + r.EndsUtc.Ticks);
                 }
-                File.WriteAllText(StatePath(), sb.ToString());
+                Config.AtomicWrite(StatePath(), sb.ToString());
             }
             catch { }
         }
@@ -1965,6 +2039,47 @@ minutes=60
             passed += Check(fails, "unknown type becomes workbench", junk.Rows.Count == 2 && junk.Rows[0].Type == "workbench");
             passed += Check(fails, "bad minutes fall back to type default", junk.Rows[0].Minutes == 30 && junk.Rows[0].Name == "Workbench");
             passed += Check(fails, "typeless timer block gets defaults", junk.Rows[1].Type == "workbench" && junk.Rows[1].Minutes == 30);
+
+            // --- a settings file that arrives empty or unreadable never silently
+            // becomes the 3 defaults and buries the real one (the 2026-12-27 class:
+            // a power-off mid-save truncated the ini, Parse refilled defaults, the
+            // next click overwrote the setup). Load falls back to the .bak; Save is
+            // atomic and leaves a one-generation backup; an unreadable original is
+            // copied aside as .bad-<timestamp> before the first fresh save. ---
+            string guardDir = System.IO.Path.Combine(outDir, "guard");
+            Directory.CreateDirectory(guardDir);
+            string g1 = System.IO.Path.Combine(guardDir, "g1.ini");
+            File.WriteAllText(g1 + ".bak", "[settings]\n[timer]\ntype=contrabench\n[timer]\ntype=freezer\n", Encoding.UTF8);
+            File.WriteAllText(g1, "", Encoding.UTF8);                     // truncated to nothing
+            Config gb = Config.Load(g1);
+            passed += Check(fails, "empty ini loads the .bak rows", gb.Rows.Count == 2 && gb.Rows[0].Type == "contrabench");
+            string g2 = System.IO.Path.Combine(guardDir, "g2.ini");
+            File.WriteAllText(g2, "x", Encoding.UTF8);                    // unreadable-shaped (no sections)
+            Config gf = Config.Load(g2);
+            gf.Rows.Add(new Row()); gf.Rows[0].Mods.Add("locksmith");    // he re-enters something...
+            gf.Save();                                                    // ...and saves
+            string[] bads = Directory.GetFiles(guardDir, "g2.ini.bad-*");
+            passed += Check(fails, "unreadable original is kept as .bad-<ts>", bads.Length == 1 && File.ReadAllText(bads[0]).Trim() == "x");
+            passed += Check(fails, "recovered load says so", !string.IsNullOrEmpty(gf.LoadNotice));
+            string g3 = System.IO.Path.Combine(guardDir, "g3.ini");
+            Config h = Config.Parse(""); h.Rows.Add(new Row()); h.Path = g3;
+            h.Save();                                                     // first save: file appears
+            h.Rows.Add(new Row()); h.Save();                              // second save: .bak of the first
+            passed += Check(fails, "save is atomic and leaves a one-generation .bak",
+                Config.Parse(File.ReadAllText(g3)).Rows.Count == 5 &&
+                File.Exists(g3 + ".bak") && Config.Parse(File.ReadAllText(g3 + ".bak")).Rows.Count == 4 &&
+                !File.Exists(g3 + ".tmp"));
+            Config hc = Config.Load(g3);
+            passed += Check(fails, "healthy ini loads clean with no notice", hc.Rows.Count == 5 && string.IsNullOrEmpty(hc.LoadNotice) && !hc.PreserveOnNextSave);
+            // state writes go through the same atomic path
+            Clock = delegate { return new DateTime(2026, 12, 27, 23, 0, 0, DateTimeKind.Utc); };
+            cfg.Path = iniPath;   // the selftest form's config normally has no path
+            cfg.Rows[0].Running = false;
+            StartRow(0);                                                  // state save #1 (dest exists from earlier tests)
+            string st = StatePath();
+            File.Delete(st); StartRow(0);                                 // fresh dest, then again for the .bak
+            StartRow(0);
+            passed += Check(fails, "state saves are atomic with a .bak", File.Exists(st) && File.Exists(st + ".bak") && !File.Exists(st + ".tmp"));
 
             // --- mod math (subtractive: time x (1 - sum)) ---
             Row w = new Row();
