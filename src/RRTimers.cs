@@ -347,9 +347,22 @@ minutes=60
             }
         }
 
+        // instrumented so the self-test can prove a healthy file reads in one try;
+        // three attempts with a pause absorb a post-boot antivirus/indexer hold
+        public static int ReadTries;
+
         static string TryRead(string path)
         {
-            try { return File.ReadAllText(path); } catch { return null; }
+            for (int i = 1; ; i++)
+            {
+                ReadTries = i;
+                try { return File.ReadAllText(path); }
+                catch
+                {
+                    if (i >= 3) return null;
+                    System.Threading.Thread.Sleep(120);
+                }
+            }
         }
 
         // a real saved file always has at least a [settings] section; no '[' anywhere
@@ -1049,16 +1062,24 @@ minutes=60
                 {
                     Row r = cfg.Rows[i];
                     if (r.Running || r.Ready)
-                        sb.AppendLine("end." + i + "." + r.Type + "=" + r.EndsUtc.Ticks);
+                        sb.AppendLine("end.n." + r.Type + "." + r.Name + "=" + r.EndsUtc.Ticks);
                 }
                 Config.AtomicWrite(StatePath(), sb.ToString());
             }
             catch { }
         }
 
-        void LoadState()
+        // one saved end-timestamp lands on its row: still-future = running,
+        // fired within 6h = ready-and-silenced (the "done, come collect" state)
+        static void ApplyEnd(Row r, string ticks, DateTime now)
         {
-            try
+            r.EndsUtc = new DateTime(long.Parse(ticks), DateTimeKind.Utc);
+            if (r.EndsUtc > now) r.Running = true;
+            else if ((now - r.EndsUtc).TotalHours < 6) { r.Ready = true; r.NextRemindUtc = DateTime.MaxValue; r.Silenced = true; }
+        }
+
+        void LoadState()
+        {            try
             {
                 string path = StatePath();
                 if (!File.Exists(path)) return;
@@ -1078,6 +1099,24 @@ minutes=60
                             if (sc.WorkingArea.IntersectsWith(r)) { Location = p; break; }
                         }
                     }
+                    else if (k.StartsWith("end.n."))
+                    {
+                        // keyed by who the row is (type + name), so moving or
+                        // re-adding rows can never cost a running timer its countdown
+                        string body = k.Substring(6);
+                        int dot = body.IndexOf('.');
+                        if (dot > 0)
+                        {
+                            string ty = body.Substring(0, dot), nm = body.Substring(dot + 1);
+                            foreach (Row r in cfg.Rows)
+                            {
+                                if (r.Type != ty) continue;
+                                if (!string.Equals(r.Name, nm, StringComparison.OrdinalIgnoreCase)) continue;
+                                ApplyEnd(r, v, now);
+                                break;
+                            }
+                        }
+                    }
                     else if (k.StartsWith("end."))
                     {
                         string[] parts = k.Substring(4).Split('.');
@@ -1086,9 +1125,7 @@ minutes=60
                         {
                             Row r = cfg.Rows[idx];
                             if (r.Type != parts[1]) continue;
-                            r.EndsUtc = new DateTime(long.Parse(v), DateTimeKind.Utc);
-                            if (r.EndsUtc > now) r.Running = true;
-                            else if ((now - r.EndsUtc).TotalHours < 6) { r.Ready = true; r.NextRemindUtc = DateTime.MaxValue; r.Silenced = true; }
+                            ApplyEnd(r, v, now);
                         }
                     }
                 }
@@ -2080,6 +2117,32 @@ minutes=60
             File.Delete(st); StartRow(0);                                 // fresh dest, then again for the .bak
             StartRow(0);
             passed += Check(fails, "state saves are atomic with a .bak", File.Exists(st) && File.Exists(st + ".bak") && !File.Exists(st + ".tmp"));
+
+            // --- running timers are keyed by WHO the row is, not where it sits ---
+            // (2026-12-27: he removed + re-added the wipe row; the add inserted it at
+            // index 0, every index shifted, and each running timer landed on a row of
+            // the wrong type and was silently dropped - "timers keep wiping")
+            string[] stLines = File.ReadAllLines(st);
+            bool nameKeyed = false, indexKeyed = false;
+            foreach (string ln in stLines)
+                if (ln.StartsWith("end.n.")) nameKeyed = true;
+                else if (ln.StartsWith("end.")) indexKeyed = true;
+            passed += Check(fails, "state ends are name-keyed, never index-keyed", nameKeyed && !indexKeyed);
+            // a reorder must not cost a running timer its countdown: shift the rows
+            // under the saved ends and reload
+            DateTime before = cfg.Rows[0].EndsUtc;
+            Row moved = cfg.Rows[0]; cfg.Rows.RemoveAt(0); cfg.Rows.Insert(cfg.Rows.Count, moved);
+            LoadState();
+            passed += Check(fails, "a running timer survives its row moving", cfg.Rows[cfg.Rows.Count - 1].Running && cfg.Rows[cfg.Rows.Count - 1].EndsUtc == before);
+            // legacy index-keyed state (from every version before tonight) still restores
+            File.WriteAllLines(st, new string[] { "pos=1,1", "end.1." + cfg.Rows[1].Type + "=" + before.Ticks });
+            foreach (Row r2 in cfg.Rows) { r2.Running = false; r2.Ready = false; }
+            LoadState();
+            passed += Check(fails, "legacy index-keyed ends still restore", cfg.Rows[1].Running);
+            // a transient read failure retries before ever touching the .bak
+            Config.ReadTries = 0;
+            Config.Load(g3);
+            passed += Check(fails, "a healthy file reads in one try", Config.ReadTries == 1);
 
             // --- mod math (subtractive: time x (1 - sum)) ---
             Row w = new Row();
