@@ -414,6 +414,17 @@ minutes=60
             File.WriteAllText(tmp, text, Encoding.UTF8);
             if (File.Exists(path))
             {
+                // rotate the trail before the swap: .bak.19 dies, .bak.18->.bak.19 ...
+                // .bak -> .bak.1, and the live file becomes the new .bak - so a loss
+                // event always leaves the last 20 generations to read back
+                for (int i = 19; i >= 1; i--)
+                {
+                    string from = path + ".bak" + (i > 1 ? "." + (i - 1) : "");
+                    if (File.Exists(from))
+                    {
+                        try { File.Delete(path + ".bak." + i); File.Move(from, path + ".bak." + i); } catch { }
+                    }
+                }
                 try { File.Replace(tmp, path, path + ".bak"); }
                 catch
                 {
@@ -2117,6 +2128,17 @@ minutes=60
             File.Delete(st); StartRow(0);                                 // fresh dest, then again for the .bak
             StartRow(0);
             passed += Check(fails, "state saves are atomic with a .bak", File.Exists(st) && File.Exists(st + ".bak") && !File.Exists(st + ".tmp"));
+            // every save rotates a 20-deep trail: .bak (newest previous), .bak.1 ...
+            // .bak.19 - a loss event can never again erase its own evidence
+            for (int gi = 1; gi <= 4; gi++)
+            {
+                h.Rows.Add(new Row()); h.Save();
+            }
+            passed += Check(fails, "saves rotate a 20-deep generation trail",
+                File.Exists(g3 + ".bak.1") && File.Exists(g3 + ".bak.2") && File.Exists(g3 + ".bak.3") &&
+                Config.Parse(File.ReadAllText(g3 + ".bak.1")).Rows.Count == 7 &&
+                Config.Parse(File.ReadAllText(g3 + ".bak.2")).Rows.Count == 6 &&
+                Config.Parse(File.ReadAllText(g3 + ".bak.3")).Rows.Count == 5);
 
             // --- running timers are keyed by WHO the row is, not where it sits ---
             // (2026-12-27: he removed + re-added the wipe row; the add inserted it at
