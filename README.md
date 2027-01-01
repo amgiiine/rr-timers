@@ -75,14 +75,27 @@ crate 15 → 5:15.
 - **Contraband Workbench**: Label Printer, two grades — +15% (30 → **25:30**,
   play-measured) and +25% (30 → **22:30**).
 - **Freezer**: Evaporator +11.7% and Refrigerant +13% — both → 45 (in the Mods menu).
+  If your settlement borders the Global Map's **Laboratory** building, tick **Lab
+  settlement +20%** too: 60 → 48, with both modules 33:11.
 - **Meth cook**: the reactor's mod slots (engine / thermometer / converter) improve
   *quality odds*, not speed — the only speedup is the reactor tier, and meth rows
   have a **Reactor tier** picker: tier 1 = 60 min (4 trays, one per 15:00), tier 2
   = 53 min (6 per 8:50), tier 3 = 44:56 (8 per 5:37) — game data, exact to the
   second (the community's "3600/3180/2696 per reagent" were these totals mislabeled).
+  The **Laboratory** settlement building ("whole cooking cycle 20% faster — reactor,
+  freezer, lab table") is the one location bonus that touches timers, and it lives in
+  the same Mods menu as **Lab settlement +20%**: tier 1 → 48 min (tray every 12:00),
+  tier 2 → 42:24 (tray every 7:04), tier 3 → 35:57 (tray every 4:30). The tray ticks
+  ride along because they are the cycle cut by its tick count; stacking with station
+  mods stays subtractive like everywhere else in the app (uncalibrated against play —
+  if the game ever disagrees, right-click → **Set remaining…** re-syncs).
 - **Looty Bay, tax, wipe**: no speedups exist — the city clock config has no
-  modifier fields, settlement buildings change income not interval, and the raid
-  is the server's lifecycle.
+  modifier fields, and the raid is the server's lifecycle. The settlement buildings
+  on the Global Map are mostly not timers: Reservoir = +50% chance of an extra
+  harvest (yield, not time — which is why grow rows have no settlement mod), Black
+  Market = better repack pay, Arms/Gear Factories = vendor discounts, Bunker =
+  defense, Checkpoint = layout. The Laboratory's 20% cooking bonus is the one
+  exception, handled above.
 
 **Custom timers:** right-click anywhere → **Add Custom timer** for anything else, then
 right-click the row → **Minutes** to set its length. Every row's right-click menu has

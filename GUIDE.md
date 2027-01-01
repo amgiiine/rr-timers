@@ -22,8 +22,8 @@ measured in game (details in the README's provenance notes).
 |---|---|---|---|
 | Workbench | 30 min | 24 → **10:30** | tick your tools in the row's Mods menu |
 | Contrabench | 30 min | **25:30** / **22:30** | Label Printer grades — one slot, ticking the better one replaces the first |
-| Freezer | 60 min | **45:11** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8) |
-| Meth cook | 60 min | **tier picker** | a tray pops each tick; right-click → Reactor tier: t2 = 53 min (tray/8:50), t3 = 44:56 (tray/5:37) |
+| Freezer | 60 min | **45:11** / **48** / **33:11** | game data: 10 charge points × 6-min tick; one row per slot (tier 1 = 4 slots, 2 = 6, 3 = 8); both modules → 45:11; **Lab settlement +20%** → 48 (with both modules 33:11) |
+| Meth cook | 60 min | **tier picker + Lab +20%** | a tray pops each tick; right-click → Reactor tier: t2 = 53 min (tray/8:50), t3 = 44:56 (tray/5:37); tick **Lab settlement +20%** in Mods if your settlement borders the Laboratory building — 60 → 48 (tray/12:00), t2 → 42:24 (tray/7:04), t3 → 35:57 (tray/4:30), the tray ticks shrink with the cycle |
 | Grow table | 60 min | → **30** | tick Fan / Pump / UV — all three is the measured 30 |
 | Crate open | 15 min | → **5:15** | Collection Crate at the cargo workbench; same three tools as the workbench |
 | Safe open | 60 min | → **21** | safes take an hour where most cargo takes 30; same three tools |
@@ -62,7 +62,8 @@ the INI with everything else.
 
 - **On a row**: Start/Restart · Stop · Set remaining… · **Mods** (tick the speedup
   items installed on that station — Locksmith Tools, Cargo Saw, Plasma Cutter,
-  Label Printer, Evaporator, Refrigerant, Fan, Pump, UV — the row's time follows,
+  Label Printer, Evaporator, Refrigerant, Lab settlement (meth/freezer), Fan, Pump,
+  UV — the row's time follows,
   applied at the next start) · Reactor tier (meth) · Minutes (a list, plus
   **Other…** for any value) · Remove.
 - **Anywhere else**: Add Workbench / Contrabench / Grow table ·

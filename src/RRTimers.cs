@@ -79,11 +79,21 @@ namespace RRTimers
                     new ModDef { Id = "printer15", Name = "Label Printer +15%",        Short = "Printer 15%", Bonus = 0.15, Group = "printer" },
                     new ModDef { Id = "printer25", Name = "Label Printer +25%",        Short = "Printer 25%", Bonus = 0.25, Group = "printer" }
                 };
+            if (type == "meth")
+                return new ModDef[]
+                {
+                    // the Global Map's Laboratory building ("Location Benefits"), one of
+                    // seven: whole cooking cycle 20% faster - reactor, freezer, lab table.
+                    // The Reservoir's +50% is extra-harvest CHANCE, not time, so grow
+                    // rows deliberately have no settlement mod.
+                    new ModDef { Id = "labdist", Name = "Lab settlement +20%", Short = "Lab +20%", Bonus = 0.20 }
+                };
             if (type == "freezer")
                 return new ModDef[]
                 {
                     new ModDef { Id = "evaporator",  Name = "Evaporator +11.7%",        Short = "Evaporator",  Bonus = 0.117 },
-                    new ModDef { Id = "refrigerant", Name = "Quality Refrigerant +13%", Short = "Refrigerant", Bonus = 0.13 }
+                    new ModDef { Id = "refrigerant", Name = "Quality Refrigerant +13%", Short = "Refrigerant", Bonus = 0.13 },
+                    new ModDef { Id = "labdist",     Name = "Lab settlement +20%",      Short = "Lab +20%",    Bonus = 0.20 }
                 };
             if (type == "grow")
                 return new ModDef[]
@@ -212,8 +222,10 @@ namespace RRTimers
         // Meth cook: trays pop on the reactor's own tick. Game data per tier:
         // t1 = 4 ticks x 900 s (60 min), t2 = 6 x 530 s (53 min), t3 = 8 x 337 s
         // (44:56). The last tray IS the cook finishing - the READY chime - so the
-        // tag tops out one below the tick count. Any other length falls back to
-        // quarters of the run.
+        // tag tops out one below the tick count. A settlement bordering the Global
+        // Map's Laboratory building runs the whole cycle 20% faster; the ticks are
+        // the cycle cut by its tick count, so they shrink with it (t1 720 s,
+        // t2 424 s, t3 269.6 s). Any other length falls back to quarters of the run.
         public static int MethTraysOut(double remainingSeconds, double totalSeconds)
         {
             if (totalSeconds <= 0) return 0;
@@ -221,6 +233,9 @@ namespace RRTimers
             if (Math.Abs(totalSeconds - 3600) < 90) { tick = 900; maxOut = 3; }
             else if (Math.Abs(totalSeconds - 3180) < 90) { tick = 530; maxOut = 5; }
             else if (Math.Abs(totalSeconds - 2696) < 90) { tick = 337; maxOut = 7; }
+            else if (Math.Abs(totalSeconds - 2880) < 90) { tick = 720; maxOut = 3; }      // t1 + lab district
+            else if (Math.Abs(totalSeconds - 2544) < 90) { tick = 424; maxOut = 5; }      // t2 + lab district
+            else if (Math.Abs(totalSeconds - 2156.8) < 90) { tick = 269.6; maxOut = 7; }  // t3 + lab district
             else { tick = totalSeconds / 4.0; maxOut = 3; }
             double elapsed = totalSeconds - remainingSeconds;
             int n = (int)Math.Floor(elapsed / tick);
@@ -289,8 +304,11 @@ always_on_top=on
 ; mods= lists the speedup items installed on that station (subtractive stacking):
 ;   workbench/crate/safe: locksmith, saw, plasma (+20/20/25%)
 ;   contrabench: printer15 or printer25 (+15/25%, one slot)
-;   freezer: evaporator, refrigerant (+11.7/13%)
-;   grow: fan, pump, uv (+12/14/24%)
+;   freezer: evaporator, refrigerant (+11.7/13%), labdist (+20%, your settlement
+;     borders the Laboratory building - the whole cooking cycle runs faster)
+;   meth: labdist (+20%, the same Laboratory bonus; the tray ticks shrink with it)
+;   grow: fan, pump, uv (+12/14/24% - the Reservoir building is extra harvest
+;     chance, not speed, so grow has no settlement mod)
 ; freezer: one row per slot, 60 minutes (game data: 10 points x 6-min tick).
 ; The researched defaults: grow 60, crate 15, safe 60, city 35 (leave-before-zero),
 ; tax 60, wipe 10080 (the 7-day raid).
@@ -1715,7 +1733,8 @@ minutes=60
                 }
                 menuRows.Items.Add(ms);
             }
-            // meth rows: the speedup is the reactor tier, so it gets its own picker
+            // meth rows: the tier is the station's own speed step, so it gets its own
+            // picker beside the Mods menu (Lab settlement +20% lives in Mods)
             if (r.Type == "meth")
             {
                 ToolStripMenuItem tier = new ToolStripMenuItem("Reactor tier");
@@ -2329,10 +2348,11 @@ minutes=60
                 passed += Check(fails, "wipe defaults 10080 Wipe raid", Row.DefaultMinutes("wipe") == 10080 && Row.DefaultName("wipe") == "Wipe raid");
                 passed += Check(fails, "types with no mod registry stay bare",
                     Row.ModsFor("city").Length == 0 && Row.ModsFor("tax").Length == 0 && Row.ModsFor("wipe").Length == 0 &&
-                    Row.ModsFor("meth").Length == 0 && Row.ModsFor("custom").Length == 0);
+                    Row.ModsFor("custom").Length == 0);
                 passed += Check(fails, "open tools fit every open timer",
                     Row.ModsFor("workbench").Length == 3 && Row.ModsFor("crate").Length == 3 && Row.ModsFor("safe").Length == 3 &&
-                    Row.ModsFor("grow").Length == 3 && Row.ModsFor("freezer").Length == 2 && Row.ModsFor("contrabench").Length == 2);
+                    Row.ModsFor("grow").Length == 3 && Row.ModsFor("freezer").Length == 3 && Row.ModsFor("contrabench").Length == 2 &&
+                    Row.ModsFor("meth").Length == 1);
                 Config rt6 = Config.Parse("[timer]\ntype=workbench\n[timer]\ntype=wipe\nminutes=10080\n[timer]\ntype=grow\nminutes=52.8\n[timer]\ntype=city\n");
                 // sorted by group: workbench, grow, city, wipe
                 passed += Check(fails, "wipe 7-day minutes round-trip", rt6.Rows[3].Type == "wipe" && rt6.Rows[3].Minutes == 10080);
@@ -2397,6 +2417,33 @@ minutes=60
                 passed += Check(fails, "tier 2 tops out at 5 tags", Row.MethTraysOut(3180 - 6 * 530, 3180) == 5 && Row.MethTraysOut(0, 3180) == 5);
                 passed += Check(fails, "tier 3 tray at each 5:37 mark", Row.MethTraysOut(2696 - 337, 2696) == 1 && Row.MethTraysOut(2696 - 5 * 337, 2696) == 5);
                 passed += Check(fails, "tier 3 tops out at 7 tags", Row.MethTraysOut(0, 2696) == 7);
+
+                // --- lab district: the settlement Laboratory building speeds the whole
+                // cooking cycle by 20% (reactor, freezer, lab table - the game's Location
+                // Benefits). Reservoir is extra-harvest CHANCE, not time, so grow rows
+                // never get it. The tray ticks are the cycle cut by its tick count, so
+                // they shrink with it: t1 720 s, t2 424 s, t3 269.6 s.
+                Row ml1 = new Row(); ml1.Type = "meth"; ml1.Minutes = 60; ml1.Mods.Add("labdist");
+                passed += Check(fails, "lab district meth t1 = 48:00", ml1.TotalSeconds == 2880);
+                passed += Check(fails, "lab district t1 tray every 12:00", Row.MethTraysOut(2880 - 720, 2880) == 1 && Row.MethTraysOut(2880 - 2 * 720, 2880) == 2);
+                passed += Check(fails, "lab district t1 tops out at 3 tags", Row.MethTraysOut(0, 2880) == 3);
+                Row ml2 = new Row(); ml2.Type = "meth"; ml2.Minutes = 53; ml2.Mods.Add("labdist");
+                passed += Check(fails, "lab district meth t2 = 42:24", ml2.TotalSeconds == 2544);
+                passed += Check(fails, "lab district t2 tray every 7:04", Row.MethTraysOut(2544 - 424, 2544) == 1 && Row.MethTraysOut(2544 - 5 * 424, 2544) == 5);
+                passed += Check(fails, "lab district t2 tops out at 5 tags", Row.MethTraysOut(0, 2544) == 5);
+                Row ml3 = new Row(); ml3.Type = "meth"; ml3.Minutes = 2696.0 / 60.0; ml3.Mods.Add("labdist");
+                passed += Check(fails, "lab district meth t3 = 35:57", ml3.TotalSeconds == 2157);
+                passed += Check(fails, "lab district t3 tray every 4:30", Row.MethTraysOut(2157 - 1.5 * 269.6, 2157) == 1 && Row.MethTraysOut(2157 - 7.5 * 269.6, 2157) == 7);
+                passed += Check(fails, "lab district t3 tops out at 7 tags", Row.MethTraysOut(0, 2157) == 7);
+                Row fl1 = new Row(); fl1.Type = "freezer"; fl1.Minutes = 60; fl1.Mods.Add("labdist");
+                passed += Check(fails, "lab district freezer = 48:00", fl1.TotalSeconds == 2880);
+                Row fl3 = new Row(); fl3.Type = "freezer"; fl3.Minutes = 60; fl3.Mods.Add("evaporator"); fl3.Mods.Add("refrigerant"); fl3.Mods.Add("labdist");
+                passed += Check(fails, "freezer full kit + lab = 33:11 (stacking stays subtractive)", fl3.TotalSeconds == 1991);
+                passed += Check(fails, "lab district parses from the ini and round-trips",
+                    Config.Parse("[timer]\ntype=meth\nmods=labdist\n").Rows[0].Mods.Count == 1 &&
+                    Config.Parse(Config.Parse("[timer]\ntype=freezer\nmods=labdist\n").BuildIni()).Rows[0].Mods.Contains("labdist"));
+                passed += Check(fails, "grow refuses the lab mod (Reservoir is harvest chance, not time)",
+                    Config.Parse("[timer]\ntype=grow\nmods=labdist\n").Rows[0].Mods.Count == 0);
 
                 // --- day-scale countdowns read as days, and parse back ---
                 passed += Check(fails, "wipe countdown reads 6d 23h", OverlayForm.Fmt(6 * 86400.0 + 23 * 3600.0 + 59 * 60.0 + 51.0) == "6d 23h");
