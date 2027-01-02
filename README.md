@@ -142,7 +142,9 @@ Delete the PNGs and `selftest.txt` afterwards if you like.
   30, `(3x)` at 15 — the fourth tray is the cook finishing (the READY chime).
 - **Right-click a row** — Start/Restart · Stop · **Mods** (tick the speedup items
   installed on that station — the row's time follows, applied at the *next* start,
-  never mid-cycle) · Reactor tier (meth) · Minutes · Remove.
+  never mid-cycle) · Reactor tier (meth) · Minutes · **Duplicate** (a copy of the
+  row with the same mods and minutes — a second freezer with everything already
+  ticked; the copy starts idle under the original) · Remove.
 - **Right-click elsewhere** — Add Workbench / Add Contrabench / Add Grow table ·
   **Add more** (Freezer, Meth cook, Crate open, Safe open, Looty Bay, Tax batch,
   Wipe raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all · Always on top · Voice alerts · Remind every ·

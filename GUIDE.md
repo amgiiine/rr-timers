@@ -65,7 +65,9 @@ the INI with everything else.
   Label Printer, Evaporator, Refrigerant, Lab settlement (meth/freezer), Fan, Pump,
   UV — the row's time follows,
   applied at the next start) · Reactor tier (meth) · Minutes (a list, plus
-  **Other…** for any value) · Remove.
+  **Other…** for any value) · **Duplicate** (a copy with the same Mods and Minutes
+  already ticked — runs 60→24 for a second tooled workbench, 48:00 for a second
+  lab-settlement freezer — named e.g. Freezer 2, starts idle) · Remove.
 - **Anywhere else**: Add Workbench / Contrabench / Grow table ·
   **Add more ▸** (Freezer, Meth cook, Crate open, Safe open, Looty Bay, Tax batch,
   Wipe raid, Reagent counter, Grow table tracker) · Add Custom timer · Reset all timers ·

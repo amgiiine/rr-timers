@@ -1252,6 +1252,38 @@ minutes=60
             Flash(Row.IsCounter(type) ? r.Name + " counter added" : r.Name + " added, " + r.DurationLabel);
         }
 
+        // right-click Duplicate: a copy of this row with the same mods (and the
+        // same minutes - on a meth row the Minutes ARE the reactor tier). The copy
+        // gets a FRESH name by AddRow's rule (plus a collision walk for hand-named
+        // rows): running timers are keyed by type+name in the state file, so a
+        // same-named clone would read the original's end time. Deliberately not
+        // carried: running/end time (the copy starts idle), counter counts (a
+        // cloned counter starts at 0), the silenced flag. Lands under the original.
+        void DuplicateRow(int idx)
+        {
+            Row src = cfg.Rows[idx];
+            if (src.Type == "plants") { Flash("one grow card tracks them all - it advances by itself"); return; }
+            Row r = new Row();
+            r.Type = src.Type;
+            r.Minutes = src.Minutes;
+            r.Mods = new List<string>(src.Mods);
+            string baseName = Row.DefaultName(src.Type);
+            int same = 1;
+            foreach (Row o in cfg.Rows) if (o.Type == src.Type) same++;
+            r.Name = baseName + (same > 1 ? " " + same : "");
+            while (NameTaken(r.Name)) { same++; r.Name = baseName + " " + same; }
+            cfg.Rows.Insert(idx + 1, r);
+            SaveRowsIni();
+            ApplyConfig(false);
+            Flash(r.Name + " duplicated from " + src.Name + ", " + r.DurationLabel);
+        }
+
+        bool NameTaken(string name)
+        {
+            foreach (Row o in cfg.Rows) if (String.Compare(o.Name, name, true) == 0) return true;
+            return false;
+        }
+
         void RemoveRow(int idx)
         {
             if (cfg.Rows.Count <= 1) return;
@@ -1781,6 +1813,9 @@ minutes=60
             mins.DropDown.Items.Add(other);
             menuRows.Items.Add(mins);
             menuRows.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem dup = new ToolStripMenuItem("Duplicate " + r.Name);
+            dup.Click += delegate { DuplicateRow(idx); };
+            menuRows.Items.Add(dup);
             ToolStripMenuItem rem = new ToolStripMenuItem("Remove " + r.Name);
             rem.Enabled = cfg.Rows.Count > 1;
             rem.Click += delegate { RemoveRow(idx); };
@@ -2331,6 +2366,25 @@ minutes=60
                 ef.RemoveRow(1);
                 ef.RemoveRow(3);
                 passed += Check(fails, "rows removed back to three", ef.cfg.Rows.Count == 3);
+
+                // --- duplicate: the clone carries mods + minutes, never the identity ---
+                ef.cfg.Rows[1].Mods = new List<string>(new string[] { "evaporator", "refrigerant", "labdist" });
+                ef.cfg.Rows[1].Count = 4;
+                ef.cfg.Rows[1].Running = true;
+                ef.cfg.Rows[1].EndsUtc = t1.AddMinutes(5);
+                ef.DuplicateRow(1);
+                passed += Check(fails, "duplicate lands under the original with its mods",
+                    ef.cfg.Rows.Count == 4 && ef.cfg.Rows[2].Type == "freezer" && ef.cfg.Rows[2].Name == "Freezer 2" &&
+                    ef.cfg.Rows[2].Mods.Count == 3 && ef.cfg.Rows[2].Mods.Contains("labdist"));
+                passed += Check(fails, "duplicate starts idle, counters at zero",
+                    !ef.cfg.Rows[2].Running && ef.cfg.Rows[2].EndsUtc == default(DateTime) && ef.cfg.Rows[2].Count == 0 && !ef.cfg.Rows[2].Silenced);
+                passed += Check(fails, "duplicate carries minutes (the meth tier)", Math.Abs(ef.cfg.Rows[2].Minutes - ef.cfg.Rows[1].Minutes) < 0.01);
+                ef.DuplicateRow(2);
+                passed += Check(fails, "duplicate names never collide", ef.cfg.Rows.Count == 5 && ef.cfg.Rows[3].Name == "Freezer 3");
+                // put the fixture back the way the later render checks expect it
+                ef.RemoveRow(3);
+                ef.RemoveRow(2);
+                passed += Check(fails, "duplicates removed, back to the original three", ef.cfg.Rows.Count == 3);
 
                 // --- freezer: the game-data number and its mods ---
                 Row fz = new Row(); fz.Type = "freezer"; fz.Minutes = 60; fz.Mods.Add("evaporator"); fz.Mods.Add("refrigerant");
